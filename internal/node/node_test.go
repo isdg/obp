@@ -15,11 +15,11 @@ func TestValidateRequiresKubeconfigAndClientCA(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "--kubeconfig") || !strings.Contains(err.Error(), "--client-ca-file") {
 		t.Fatalf("want both required flags reported, got %v", err)
 	}
-	err = Config{Kubeconfig: "k", ClientCAFile: "ca", Listen: "127.0.0.1:1", TLSCertFile: "c"}.validate()
+	err = Config{Kubeconfig: "k", ClientCAFile: "ca", Helper: "orchbus", Listen: "127.0.0.1:1", TLSCertFile: "c"}.validate()
 	if err == nil || !strings.Contains(err.Error(), "go together") {
 		t.Fatalf("want cert/key pairing error, got %v", err)
 	}
-	if err := (Config{Kubeconfig: "k", ClientCAFile: "ca", Listen: "127.0.0.1:1"}).validate(); err != nil {
+	if err := (Config{Kubeconfig: "k", ClientCAFile: "ca", Helper: "orchbus", Listen: "127.0.0.1:1"}).validate(); err != nil {
 		t.Fatal(err)
 	}
 }
