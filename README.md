@@ -25,7 +25,16 @@ A pane that closes turns its pod `Succeeded` with reason `PaneClosed`; a deleted
 killed and it reports `Killed`. Every two seconds the node also reads each agent's screen and sets
 the `orchbus.io/AwaitingApproval`, `orchbus.io/AwaitingInput` and `orchbus.io/Idle` pod conditions,
 with the question as the message, so `kubectl wait --for=condition=orchbus.io/AwaitingApproval`
-works. Logs, exec and headless pods are not implemented yet.
+works.
+
+`kubectl logs` returns the agent's screen and scrollback (`--tail`, `--limit-bytes`), and
+`--follow` streams it, printing only the lines that appear. `--previous` and `--timestamps` are
+refused, since a screen capture has neither. Session transcripts become the log source later.
+
+`kubectl exec <pod> -- orchbus:approve [N]` answers an approval menu and fails when none is
+showing; `orchbus:cancel`, `orchbus:interrupt` and `orchbus:send <text>` act on the agent. Any
+other command runs in the pod's worktree and returns its exit code. Interactive `exec -t`,
+`kubectl attach` and headless pods are not implemented yet.
 
 Virtual Kubelet removes a deleted pod only after its grace period, so agent pods should set a short
 `terminationGracePeriodSeconds`; the orchbus operator does.

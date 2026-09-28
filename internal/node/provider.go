@@ -30,9 +30,10 @@ var errNotYet = errors.New("orchbus-node: not implemented yet")
 
 // provider runs each pod as one tmux pane, through the orchbus helper.
 type provider struct {
-	helper helper.Caller
-	nodeIP string
-	now    func() time.Time
+	helper      helper.Caller
+	nodeIP      string
+	now         func() time.Time
+	followEvery time.Duration
 
 	mu     sync.Mutex
 	pods   map[string]*corev1.Pod
@@ -40,7 +41,7 @@ type provider struct {
 }
 
 func newProvider(h helper.Caller, nodeIP string) *provider {
-	return &provider{helper: h, nodeIP: nodeIP, now: time.Now, pods: map[string]*corev1.Pod{}}
+	return &provider{helper: h, nodeIP: nodeIP, now: time.Now, followEvery: time.Second, pods: map[string]*corev1.Pod{}}
 }
 
 func key(ns, name string) string { return ns + "/" + name }
@@ -275,12 +276,6 @@ func (p *provider) refreshStates(ctx context.Context) {
 
 func ptr[T any](v T) *T { return &v }
 
-func (*provider) GetContainerLogs(context.Context, string, string, string, api.ContainerLogOpts) (io.ReadCloser, error) {
-	return nil, errNotYet
-}
-func (*provider) RunInContainer(context.Context, string, string, string, []string, api.AttachIO) error {
-	return errNotYet
-}
 func (*provider) AttachToContainer(context.Context, string, string, string, api.AttachIO) error {
 	return errNotYet
 }

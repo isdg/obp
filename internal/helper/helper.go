@@ -104,3 +104,30 @@ func State(ctx context.Context, c Caller, uid string) (AgentState, error) {
 	err := c.Call(ctx, "state", map[string]string{"uid": uid}, &out)
 	return out, err
 }
+
+// Approve picks menu option choice (nil: the highlighted default); false when no menu shows.
+func Approve(ctx context.Context, c Caller, uid string, choice *int) (bool, error) {
+	req := map[string]any{"uid": uid}
+	if choice != nil {
+		req["choice"] = *choice
+	}
+	var out struct{ Sent bool }
+	err := c.Call(ctx, "approve", req, &out)
+	return out.Sent, err
+}
+
+// Press runs a keystroke verb that only needs the pane: cancel or interrupt.
+func Press(ctx context.Context, c Caller, verb, uid string) error {
+	return c.Call(ctx, verb, map[string]string{"uid": uid}, nil)
+}
+
+func Send(ctx context.Context, c Caller, uid, text string) error {
+	return c.Call(ctx, "send", map[string]string{"uid": uid, "text": text}, nil)
+}
+
+// Capture returns the screen with lines of scrollback before it.
+func Capture(ctx context.Context, c Caller, uid string, lines int) (string, error) {
+	var out struct{ Text string }
+	err := c.Call(ctx, "capture", map[string]any{"uid": uid, "lines": lines}, &out)
+	return out.Text, err
+}

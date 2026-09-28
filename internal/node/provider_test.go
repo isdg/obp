@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,12 +21,14 @@ type fakeTmux struct {
 	mu     sync.Mutex
 	panes  map[string]helper.SpawnRequest
 	states map[string]helper.AgentState
+	screen map[string]string
+	calls  []string
 	spawns int
 	next   int
 }
 
 func newFakeTmux() *fakeTmux {
-	return &fakeTmux{panes: map[string]helper.SpawnRequest{}, states: map[string]helper.AgentState{}}
+	return &fakeTmux{panes: map[string]helper.SpawnRequest{}, states: map[string]helper.AgentState{}, screen: map[string]string{}}
 }
 
 func (f *fakeTmux) Call(_ context.Context, verb string, req, resp any) error {
@@ -62,6 +65,25 @@ func (f *fakeTmux) Call(_ context.Context, verb string, req, resp any) error {
 			return fmt.Errorf("no pane for uid %s", r.UID)
 		}
 		return reply(st)
+	case "approve", "cancel", "interrupt", "send", "capture":
+		var r struct {
+			UID    string
+			Choice *int
+			Text   string
+			Lines  int
+		}
+		_ = json.Unmarshal(raw, &r)
+		if _, live := f.panes[r.UID]; !live {
+			return fmt.Errorf("no pane for uid %s", r.UID)
+		}
+		f.calls = append(f.calls, fmt.Sprintf("%s %s", verb, string(raw)))
+		switch verb {
+		case "approve":
+			return reply(map[string]bool{"sent": strings.Contains(f.screen[r.UID], "❯ 1.")})
+		case "capture":
+			return reply(map[string]string{"text": f.screen[r.UID]})
+		}
+		return reply(map[string]bool{"sent": true})
 	case "list-panes":
 		out := []helper.Pane{}
 		for uid := range f.panes {
