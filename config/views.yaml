@@ -1,0 +1,11 @@
+views:
+  ag:
+    columns:
+      - NAMESPACE
+      - NAME
+      - 'STATE:.status.conditions[?(@.type=="orchbus.io/Idle")].reason'
+      - 'APPROVAL:.status.conditions[?(@.type=="orchbus.io/AwaitingApproval")].message'
+      - 'INPUT:.status.conditions[?(@.type=="orchbus.io/AwaitingInput")].message'
+      - 'TASK:.metadata.labels.orchbus\.io/task'
+      - NODE
+      - AGE

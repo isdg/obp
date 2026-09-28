@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# o6s: k9s over the orchbus cluster, with the o6s configuration.
+set -euo pipefail
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}"
+kubeconfig="${ORCHBUS_KUBECONFIG:-$state/orchbus/kubeconfig}"
+if [ ! -r "$kubeconfig" ]; then
+  echo "o6s: no orchbus kubeconfig at $kubeconfig (start the cluster, or set ORCHBUS_KUBECONFIG)" >&2
+  exit 1
+fi
+
+# KUBECONFIG, not only --kubeconfig: plugins run kubectl as child processes, and they must
+# reach the orchbus cluster, never the user's default context.
+export KUBECONFIG="$kubeconfig"
+export K9S_CONFIG_DIR="${O6S_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/o6s}"
+exec k9s --kubeconfig "$kubeconfig" "$@"
