@@ -19,11 +19,14 @@ import (
 type fakeTmux struct {
 	mu     sync.Mutex
 	panes  map[string]helper.SpawnRequest
+	states map[string]helper.AgentState
 	spawns int
 	next   int
 }
 
-func newFakeTmux() *fakeTmux { return &fakeTmux{panes: map[string]helper.SpawnRequest{}} }
+func newFakeTmux() *fakeTmux {
+	return &fakeTmux{panes: map[string]helper.SpawnRequest{}, states: map[string]helper.AgentState{}}
+}
 
 func (f *fakeTmux) Call(_ context.Context, verb string, req, resp any) error {
 	f.mu.Lock()
@@ -51,6 +54,14 @@ func (f *fakeTmux) Call(_ context.Context, verb string, req, resp any) error {
 		_, had := f.panes[r.UID]
 		delete(f.panes, r.UID)
 		return reply(map[string]bool{"killed": had})
+	case "state":
+		var r struct{ UID string }
+		_ = json.Unmarshal(raw, &r)
+		st, ok := f.states[r.UID]
+		if _, live := f.panes[r.UID]; !ok || !live {
+			return fmt.Errorf("no pane for uid %s", r.UID)
+		}
+		return reply(st)
 	case "list-panes":
 		out := []helper.Pane{}
 		for uid := range f.panes {
@@ -186,5 +197,66 @@ func TestAPaneThatClosesTerminatesItsPod(t *testing.T) {
 	}
 	if pods, _ := p.GetPods(context.Background()); len(pods) != 1 || pods[0].Name != "worker-u2" {
 		t.Errorf("remaining pods: %v", pods)
+	}
+}
+
+func (f *fakeTmux) setState(uid, state, question string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.states[uid] = helper.AgentState{Pane: "%" + uid, State: state, Question: question}
+}
+
+func condition(pod *corev1.Pod, t corev1.PodConditionType) corev1.PodCondition {
+	for _, c := range pod.Status.Conditions {
+		if c.Type == t {
+			return c
+		}
+	}
+	return corev1.PodCondition{}
+}
+
+func TestAnApprovalMenuSurfacesAsAConditionWithTheQuestion(t *testing.T) {
+	f := newFakeTmux()
+	p, seen := newTestProvider(f)
+	_ = p.CreatePod(context.Background(), agentPod("u1"))
+	f.setState("u1", "approve", "Do you want to proceed?")
+	_ = p.sync(context.Background())
+
+	last := (*seen)[len(*seen)-1]
+	c := condition(last, condAwaitingApproval)
+	if c.Status != corev1.ConditionTrue || c.Reason != "Approve" || c.Message != "Do you want to proceed?" {
+		t.Errorf("AwaitingApproval: %+v", c)
+	}
+	if condition(last, condIdle).Status != corev1.ConditionFalse || condition(last, corev1.PodReady).Status != corev1.ConditionTrue {
+		t.Errorf("other conditions: %+v", last.Status.Conditions)
+	}
+}
+
+func TestAnUnchangedStateIsNotRepublished(t *testing.T) {
+	f := newFakeTmux()
+	p, seen := newTestProvider(f)
+	_ = p.CreatePod(context.Background(), agentPod("u1"))
+	f.setState("u1", "running", "")
+	_ = p.sync(context.Background())
+	n := len(*seen)
+	_ = p.sync(context.Background())
+	if len(*seen) != n {
+		t.Errorf("republished an unchanged state: %d -> %d", n, len(*seen))
+	}
+	f.setState("u1", "idle", "")
+	_ = p.sync(context.Background())
+	if len(*seen) != n+1 || condition((*seen)[n], condIdle).Status != corev1.ConditionTrue {
+		t.Errorf("the change to idle was not published")
+	}
+}
+
+func TestAStateReadFailureKeepsThePodAsItWas(t *testing.T) {
+	f := newFakeTmux()
+	p, seen := newTestProvider(f)
+	_ = p.CreatePod(context.Background(), agentPod("u1"))
+	n := len(*seen)
+	_ = p.sync(context.Background())
+	if len(*seen) != n {
+		t.Error("a pod whose state could not be read was republished")
 	}
 }

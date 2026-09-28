@@ -91,3 +91,16 @@ func ListPanes(ctx context.Context, c Caller) ([]Pane, error) {
 	err := c.Call(ctx, "list-panes", struct{}{}, &out)
 	return out, err
 }
+
+// AgentState is what the helper reads off an agent's screen.
+type AgentState struct {
+	Pane     string `json:"pane"`
+	State    string `json:"state"`
+	Question string `json:"question"`
+}
+
+func State(ctx context.Context, c Caller, uid string) (AgentState, error) {
+	var out AgentState
+	err := c.Call(ctx, "state", map[string]string{"uid": uid}, &out)
+	return out, err
+}

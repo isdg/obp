@@ -22,7 +22,10 @@ Each pod runs as one tmux pane, opened through `orchbus node spawn` and tagged w
 A pod's command and args are the pane's argv; without a command, the image names the agent runtime
 (`claude`) and args follow it. The `orchbus.io/worktree` annotation is the working directory.
 A pane that closes turns its pod `Succeeded` with reason `PaneClosed`; a deleted pod's pane is
-killed and it reports `Killed`. Logs, exec and headless pods are not implemented yet.
+killed and it reports `Killed`. Every two seconds the node also reads each agent's screen and sets
+the `orchbus.io/AwaitingApproval`, `orchbus.io/AwaitingInput` and `orchbus.io/Idle` pod conditions,
+with the question as the message, so `kubectl wait --for=condition=orchbus.io/AwaitingApproval`
+works. Logs, exec and headless pods are not implemented yet.
 
 Virtual Kubelet removes a deleted pod only after its grace period, so agent pods should set a short
 `terminationGracePeriodSeconds`; the orchbus operator does.

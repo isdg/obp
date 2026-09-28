@@ -242,7 +242,35 @@ func (p *provider) sync(ctx context.Context) error {
 	for _, pod := range gone {
 		p.publish(p.terminated(pod, "PaneClosed"))
 	}
+	p.refreshStates(ctx)
 	return nil
+}
+
+// refreshStates reads each live agent's screen and publishes the pods whose state changed.
+func (p *provider) refreshStates(ctx context.Context) {
+	p.mu.Lock()
+	uids := make(map[string]string, len(p.pods))
+	for k, pod := range p.pods {
+		uids[k] = string(pod.UID)
+	}
+	p.mu.Unlock()
+	for k, uid := range uids {
+		st, err := helper.State(ctx, p.helper, uid)
+		if err != nil {
+			continue
+		}
+		p.mu.Lock()
+		pod, ok := p.pods[k]
+		if !ok || string(pod.UID) != uid || sameAgentState(pod.Status.Conditions, st) {
+			p.mu.Unlock()
+			continue
+		}
+		next := pod.DeepCopy()
+		next.Status.Conditions = withAgentState(next.Status.Conditions, st, metav1.NewTime(p.now()))
+		p.pods[k] = next
+		p.mu.Unlock()
+		p.publish(next)
+	}
 }
 
 func ptr[T any](v T) *T { return &v }
