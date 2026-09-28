@@ -19,14 +19,12 @@ import (
 const defaultLogLines = 2000
 
 // GetContainerLogs returns the agent's screen and scrollback, and with --follow streams it.
-// Transcripts replace this as the log source later; until then the options a screen cannot
-// honour are refused, not faked.
+// With --timestamps each line carries the time the node read it, which is all a screen can say.
+// Transcripts replace this as the log source later.
 func (p *provider) GetContainerLogs(ctx context.Context, ns, name, _ string, o api.ContainerLogOpts) (io.ReadCloser, error) {
 	switch {
 	case o.Previous:
 		return nil, errdefs.InvalidInput("--previous: an agent pane has no previous container")
-	case o.Timestamps:
-		return nil, errdefs.InvalidInput("--timestamps: a screen capture has no timestamps")
 	}
 	pod, err := p.GetPod(ctx, ns, name)
 	if err != nil {
@@ -41,18 +39,22 @@ func (p *provider) GetContainerLogs(ctx context.Context, ns, name, _ string, o a
 	if err != nil {
 		return nil, err
 	}
-	snapshot := lastLines(strings.TrimRight(text, "\n"), o.Tail) + "\n"
+	stamp := func(s string) string { return s }
+	if o.Timestamps {
+		stamp = func(s string) string { return timestamped(s, p.now()) }
+	}
+	snapshot := stamp(lastLines(strings.TrimRight(text, "\n"), o.Tail)) + "\n"
 	if !o.Follow {
 		return io.NopCloser(strings.NewReader(limit(snapshot, o.LimitBytes))), nil
 	}
 	r, w := io.Pipe()
-	go p.follow(ctx, uid, lines, strings.TrimRight(text, "\n"), snapshot, o.LimitBytes, w)
+	go p.follow(ctx, uid, lines, strings.TrimRight(text, "\n"), snapshot, o.LimitBytes, stamp, w)
 	return r, nil
 }
 
 // follow streams the screen: the snapshot, then on every change the lines after the part the new
 // capture shares with the previous one, which is the new output while the agent scrolls.
-func (p *provider) follow(ctx context.Context, uid string, lines int, prev, snapshot string, max int, w *io.PipeWriter) {
+func (p *provider) follow(ctx context.Context, uid string, lines int, prev, snapshot string, max int, stamp func(string) string, w *io.PipeWriter) {
 	sent := 0
 	emit := func(s string) bool {
 		if max > 0 && sent+len(s) > max {
@@ -84,7 +86,7 @@ func (p *provider) follow(ctx context.Context, uid string, lines int, prev, snap
 		if next == prev {
 			continue
 		}
-		if added := newLines(prev, next); added != "" && !emit(added+"\n") {
+		if added := newLines(prev, next); added != "" && !emit(stamp(added)+"\n") {
 			_ = w.Close()
 			return
 		}
@@ -100,6 +102,16 @@ func newLines(prev, next string) string {
 		i++
 	}
 	return strings.Join(b[i:], "\n")
+}
+
+// timestamped prefixes every line with t the way the kubelet does: RFC 3339, a space, the line.
+func timestamped(s string, t time.Time) string {
+	ts := t.UTC().Format(time.RFC3339Nano) + " "
+	lines := strings.Split(s, "\n")
+	for i := range lines {
+		lines[i] = ts + lines[i]
+	}
+	return strings.Join(lines, "\n")
 }
 
 func limit(s string, max int) string {

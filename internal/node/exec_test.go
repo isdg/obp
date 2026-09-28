@@ -70,7 +70,7 @@ func TestLogsReturnTheTailOfTheScreen(t *testing.T) {
 
 func TestLogOptionsAScreenCannotHonourAreRefused(t *testing.T) {
 	p, _ := running(t)
-	for _, o := range []api.ContainerLogOpts{{Previous: true}, {Timestamps: true}} {
+	for _, o := range []api.ContainerLogOpts{{Previous: true}} {
 		if _, err := p.GetContainerLogs(context.Background(), "platform", "worker-u1", "agent", o); !errdefs.IsInvalidInput(err) {
 			t.Errorf("%+v: got %v", o, err)
 		}
@@ -171,5 +171,39 @@ func TestNewLinesAfterTheSharedTop(t *testing.T) {
 	}
 	if got := newLines("x\ny", "p\nq"); got != "p\nq" {
 		t.Errorf("redrawn: %q", got)
+	}
+}
+
+func TestTimestampsPrefixEveryLineTheWayTheKubeletDoes(t *testing.T) {
+	p, f := running(t)
+	f.setScreen("u1", "one\ntwo\n")
+	r, err := p.GetContainerLogs(context.Background(), "platform", "worker-u1", "agent", api.ContainerLogOpts{Timestamps: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(r)
+	want := "2026-09-27T12:00:00Z one\n2026-09-27T12:00:00Z two\n"
+	if string(b) != want {
+		t.Errorf("got %q want %q", b, want)
+	}
+}
+
+func TestFollowWithTimestampsStampsTheNewLines(t *testing.T) {
+	p, f := running(t)
+	p.followEvery = 5 * time.Millisecond
+	f.setScreen("u1", "a")
+	ctx, cancel := context.WithCancel(context.Background())
+	r, err := p.GetContainerLogs(ctx, "platform", "worker-u1", "agent", api.ContainerLogOpts{Follow: true, Timestamps: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string)
+	go func() { b, _ := io.ReadAll(r); got <- string(b) }()
+	time.Sleep(30 * time.Millisecond)
+	f.setScreen("u1", "a\nb")
+	time.Sleep(30 * time.Millisecond)
+	cancel()
+	if s := <-got; s != "2026-09-27T12:00:00Z a\n2026-09-27T12:00:00Z b\n" {
+		t.Errorf("stream: %q", s)
 	}
 }
