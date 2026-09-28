@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/isdg/o5srm/internal/contract"
 	"github.com/isdg/o5srm/internal/helper"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/virtual-kubelet/virtual-kubelet/errdefs"
@@ -18,11 +19,10 @@ import (
 	statsv1alpha1 "k8s.io/kubelet/pkg/apis/stats/v1alpha1"
 )
 
-// Annotations and environment of the agent pod contract (contract v0 §2, §5).
 const (
-	annWorktree = "orchbus.io/worktree"
-	annMode     = "orchbus.io/mode"
-	envPodUID   = "ORCHBUS_POD_UID"
+	annWorktree = contract.AnnWorktree
+	annMode     = contract.AnnMode
+	envPodUID   = contract.EnvPodUID
 )
 
 // errNotYet marks node capabilities that land in later changes.

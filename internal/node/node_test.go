@@ -2,6 +2,7 @@ package node
 
 import (
 	"crypto/x509"
+	"github.com/isdg/o5srm/internal/contract"
 	"strings"
 	"testing"
 	"time"
@@ -29,10 +30,10 @@ func TestApplySpecMakesAnAgentOnlyReachableNode(t *testing.T) {
 	if err := applySpec(&n, "127.0.0.1:10251"); err != nil {
 		t.Fatal(err)
 	}
-	if n.Labels[TypeLabel] != TypeValue {
+	if n.Labels[contract.NodeTypeLabel] != contract.NodeTypeValue {
 		t.Errorf("label: %v", n.Labels)
 	}
-	if len(n.Spec.Taints) != 1 || n.Spec.Taints[0].Key != TaintKey || n.Spec.Taints[0].Effect != corev1.TaintEffectNoSchedule {
+	if len(n.Spec.Taints) != 1 || n.Spec.Taints[0].Key != contract.TaintKey || n.Spec.Taints[0].Effect != corev1.TaintEffectNoSchedule {
 		t.Errorf("taints: %v", n.Spec.Taints)
 	}
 	if n.Status.DaemonEndpoints.KubeletEndpoint.Port != 10251 || n.Status.Addresses[0].Address != "127.0.0.1" {

@@ -35,7 +35,13 @@ make build
 bin/orchbus-operator --kubeconfig ~/.local/state/orchbus/kubeconfig
 ```
 
-It marks every new Task `Pending`, the first step of the phases that follow. Its permissions are
+It marks every new Task `Pending`, then creates its agent pod: labelled `orchbus.io/agent=true`
+and `orchbus.io/task`, owned by the Task (deleting the Task deletes the agent), scheduled onto the
+tmux node, with the AgentRole's model, permission mode, prompt and tools as Claude Code flags and
+the Task's uid as its session id. The Task moves to `Implementing` with `Scheduled=True`. When its
+AgentRole or Workspace is missing it stays `Pending` with `Scheduled=False` and the reason, and is
+scheduled as soon as the missing object is created. There is no worktree isolation yet: the agent
+works in the Workspace's repo, and Claude Code's own permission prompts still apply. Its permissions are
 generated from kubebuilder markers into `config/rbac/role.yaml`. `--leader-elect` takes a Lease so
 only one operator reconciles; the metrics endpoint is off unless `--metrics-bind-address` is set.
 Like the node, it reads only the kubeconfig it is given, never `~/.kube/config`.

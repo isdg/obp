@@ -5,9 +5,20 @@ metadata:
   name: orchbus-operator
 rules:
 - apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+- apiGroups:
   - orchbus.io
   resources:
+  - agentroles
   - tasks
+  - workspaces
   verbs:
   - get
   - list

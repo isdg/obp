@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/isdg/o5srm/internal/contract"
 	"github.com/isdg/o5srm/internal/helper"
 	vknode "github.com/virtual-kubelet/virtual-kubelet/node"
 	"github.com/virtual-kubelet/virtual-kubelet/node/nodeutil"
@@ -21,14 +22,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-// Labels and taint every orchbus node carries; agent pods select and tolerate them (contract v0 §2).
-const (
-	TypeLabel   = "type"
-	TypeValue   = "orchbus-tmux"
-	TaintKey    = "virtual-kubelet.io/provider"
-	TaintValue  = "orchbus"
-	maxPodCount = "50"
-)
+const maxPodCount = "50"
 
 type Config struct {
 	Kubeconfig   string
@@ -121,8 +115,8 @@ func applySpec(n *corev1.Node, listen string) error {
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		return errors.New("--listen needs a concrete host the API server can dial")
 	}
-	n.Labels[TypeLabel] = TypeValue
-	n.Spec.Taints = []corev1.Taint{{Key: TaintKey, Value: TaintValue, Effect: corev1.TaintEffectNoSchedule}}
+	n.Labels[contract.NodeTypeLabel] = contract.NodeTypeValue
+	n.Spec.Taints = []corev1.Taint{{Key: contract.TaintKey, Value: contract.TaintValue, Effect: corev1.TaintEffectNoSchedule}}
 	n.Status.Addresses = []corev1.NodeAddress{{Type: corev1.NodeInternalIP, Address: host}}
 	n.Status.DaemonEndpoints.KubeletEndpoint.Port = int32(port)
 	n.Status.Capacity = corev1.ResourceList{corev1.ResourcePods: resource.MustParse(maxPodCount)}

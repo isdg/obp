@@ -9,6 +9,8 @@ import (
 	"time"
 
 	v1 "github.com/isdg/o5srm/api/v1alpha1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
@@ -124,5 +126,77 @@ func TestTheOperatorLeavesAStartedTaskAlone(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	if err := c.Get(ctx, client.ObjectKeyFromObject(tk), &got); err != nil || got.Status.Phase != v1.PhaseImplementing {
 		t.Errorf("phase became %q, want Implementing kept", got.Status.Phase)
+	}
+}
+
+func withNamespace(t *testing.T, name string) string {
+	t.Helper()
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
+	if err := c.Create(context.Background(), ns); err != nil {
+		t.Fatal(err)
+	}
+	return name
+}
+
+func TestATaskGetsItsAgentPod(t *testing.T) {
+	if c == nil {
+		t.Skip("no API server")
+	}
+	ctx := context.Background()
+	ns := withNamespace(t, "schedule")
+	for _, o := range []client.Object{
+		&v1.AgentRole{ObjectMeta: metav1.ObjectMeta{Name: "implementer", Namespace: ns}, Spec: v1.AgentRoleSpec{Model: "opus"}},
+		&v1.Workspace{ObjectMeta: metav1.ObjectMeta{Name: "webapp", Namespace: ns}, Spec: v1.WorkspaceSpec{Repo: "/repo"}},
+		&v1.Task{ObjectMeta: metav1.ObjectMeta{Name: "fix-flaky", Namespace: ns}, Spec: v1.TaskSpec{Prompt: "p", Role: "implementer", Workspace: "webapp"}},
+	} {
+		if err := c.Create(ctx, o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var pod corev1.Pod
+	var task v1.Task
+	ok := eventually(t, func() bool {
+		return c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "fix-flaky-agent"}, &pod) == nil &&
+			c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "fix-flaky"}, &task) == nil && task.Status.Phase == v1.PhaseImplementing
+	})
+	if !ok {
+		t.Fatalf("no agent pod or phase %q", task.Status.Phase)
+	}
+	if !metav1.IsControlledBy(&pod, &task) || pod.Annotations["orchbus.io/worktree"] != "/repo" || pod.Spec.Containers[0].Args[0] != "p" {
+		t.Errorf("pod: owners=%v annotations=%v args=%v", pod.OwnerReferences, pod.Annotations, pod.Spec.Containers[0].Args)
+	}
+	if cond := meta.FindStatusCondition(task.Status.Conditions, CondScheduled); cond == nil || cond.Status != metav1.ConditionTrue {
+		t.Errorf("Scheduled: %+v", cond)
+	}
+}
+
+func TestATaskWaitsForItsRoleAndIsScheduledWhenItAppears(t *testing.T) {
+	if c == nil {
+		t.Skip("no API server")
+	}
+	ctx := context.Background()
+	ns := withNamespace(t, "waiting")
+	task := &v1.Task{ObjectMeta: metav1.ObjectMeta{Name: "later", Namespace: ns}, Spec: v1.TaskSpec{Prompt: "p", Role: "reviewer"}}
+	if err := c.Create(ctx, task); err != nil {
+		t.Fatal(err)
+	}
+	key := client.ObjectKeyFromObject(task)
+	blocked := eventually(t, func() bool {
+		cond := meta.FindStatusCondition(task.Status.Conditions, CondScheduled)
+		return c.Get(ctx, key, task) == nil && cond != nil && cond.Reason == "AgentRoleNotFound"
+	})
+	if !blocked || task.Status.Phase != v1.PhasePending {
+		t.Fatalf("want Pending with AgentRoleNotFound, got %q %+v", task.Status.Phase, task.Status.Conditions)
+	}
+	var pods corev1.PodList
+	_ = c.List(ctx, &pods, client.InNamespace(ns))
+	if len(pods.Items) != 0 {
+		t.Fatalf("a pod was created without its role: %d", len(pods.Items))
+	}
+	if err := c.Create(ctx, &v1.AgentRole{ObjectMeta: metav1.ObjectMeta{Name: "reviewer", Namespace: ns}}); err != nil {
+		t.Fatal(err)
+	}
+	if !eventually(t, func() bool { return c.Get(ctx, key, task) == nil && task.Status.Phase == v1.PhaseImplementing }) {
+		t.Fatalf("creating the role did not schedule the task: %q", task.Status.Phase)
 	}
 }

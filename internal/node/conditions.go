@@ -3,16 +3,16 @@ package node
 import (
 	"strings"
 
+	"github.com/isdg/o5srm/internal/contract"
 	"github.com/isdg/o5srm/internal/helper"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// Pod conditions carrying the agent's state (contract v0 §2).
 const (
-	condAwaitingApproval corev1.PodConditionType = "orchbus.io/AwaitingApproval"
-	condAwaitingInput    corev1.PodConditionType = "orchbus.io/AwaitingInput"
-	condIdle             corev1.PodConditionType = "orchbus.io/Idle"
+	condAwaitingApproval = contract.CondAwaitingApproval
+	condAwaitingInput    = contract.CondAwaitingInput
+	condIdle             = contract.CondIdle
 )
 
 // withAgentState returns conds with the orchbus conditions set for st. Other conditions are
