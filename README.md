@@ -6,7 +6,8 @@ The orchbus resource model: the Kubernetes half of orchbus, in Go. It holds
   provider that registers a tmux server as a Kubernetes node, so coding agents run as pods:
   `kubectl logs` reads the agent, `kubectl exec` acts on it, and the scheduler, RBAC and audit of
   the cluster apply to it;
-- the `orchbus.io` API types and the operator that reconciles them (coming next).
+- the `orchbus.io/v1alpha1` API types in `api/v1alpha1`, and the operator that reconciles them
+  (next).
 
 It is one of three repositories:
 
@@ -16,6 +17,16 @@ It is one of three repositories:
 - [o6s](https://github.com/isdg/o6s): the k9s configuration.
 
 The interfaces between them are written down in orchbus's `docs/contract.md`.
+
+## API
+
+Task (`tk`), AgentRole (`ar`), Workspace (`ws`) and Approval (`ap`) are Go types with kubebuilder
+markers. `make generate manifests` writes their deep-copy code and the CRDs in `config/crd/bases`;
+`make verify` fails when either is stale. Approval's CEL rules hold for every writer: kind and
+subject are immutable, a decision is final, and approving a menu needs a choice from 1 to 9.
+
+`make test` runs the API tests against a real kube-apiserver and etcd from envtest; without
+`KUBEBUILDER_ASSETS`, `go test` skips them.
 
 ## orchbus-node
 
