@@ -20,6 +20,7 @@ func main() {
 	flag.StringVar(&cfg.ClientCAFile, "client-ca-file", "", "CA that signs the API server's kubelet client certificate (required)")
 	flag.StringVar(&cfg.TLSCertFile, "tls-cert-file", "", "serving certificate; a self-signed one is generated when empty")
 	flag.StringVar(&cfg.TLSKeyFile, "tls-key-file", "", "serving key, with --tls-cert-file")
+	flag.StringVar(&cfg.Helper, "helper", "orchbus", "orchbus binary that performs tmux operations")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

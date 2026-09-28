@@ -17,14 +17,25 @@ The interfaces between them are written down in orchbus's `docs/contract.md`.
 
 The node registers, carries the `type=orchbus-tmux` label and the
 `virtual-kubelet.io/provider=orchbus:NoSchedule` taint, and serves an authenticated node API.
-It does not run pods yet.
+
+Each pod runs as one tmux pane, opened through `orchbus node spawn` and tagged with the pod uid.
+A pod's command and args are the pane's argv; without a command, the image names the agent runtime
+(`claude`) and args follow it. The `orchbus.io/worktree` annotation is the working directory.
+A pane that closes turns its pod `Succeeded` with reason `PaneClosed`; a deleted pod's pane is
+killed and it reports `Killed`. Logs, exec and headless pods are not implemented yet.
+
+Virtual Kubelet removes a deleted pod only after its grace period, so agent pods should set a short
+`terminationGracePeriodSeconds`; the orchbus operator does.
 
 ## Build and run
 
 ```sh
 make build test
-bin/orchbus-node --kubeconfig ~/.local/state/orchbus/kubeconfig --client-ca-file <cluster-ca.crt>
+bin/orchbus-node --kubeconfig ~/.local/state/orchbus/kubeconfig --client-ca-file <cluster-ca.crt> \
+  --helper ~/.cargo/bin/orchbus
 ```
+
+The node checks at start that the helper speaks the same contract version.
 
 `--kubeconfig` is required: the node never falls back to `~/.kube/config`. `--client-ca-file` is
 required too, because the node API executes commands in agents and must not be open to every local

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/isdg/orchbus-node/internal/helper"
 	vknode "github.com/virtual-kubelet/virtual-kubelet/node"
 	"github.com/virtual-kubelet/virtual-kubelet/node/nodeutil"
 	corev1 "k8s.io/api/core/v1"
@@ -36,6 +37,8 @@ type Config struct {
 	ClientCAFile string
 	TLSCertFile  string
 	TLSKeyFile   string
+	// Helper is the orchbus binary that performs tmux operations.
+	Helper string
 }
 
 func (c Config) validate() error {
@@ -45,6 +48,9 @@ func (c Config) validate() error {
 	}
 	if c.ClientCAFile == "" {
 		errs = append(errs, errors.New("--client-ca-file is required: the node API must not be open to every local process"))
+	}
+	if c.Helper == "" {
+		errs = append(errs, errors.New("--helper is required"))
 	}
 	if (c.TLSCertFile == "") != (c.TLSKeyFile == "") {
 		errs = append(errs, errors.New("--tls-cert-file and --tls-key-file go together"))
@@ -76,10 +82,15 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	h := helper.Exec{Path: cfg.Helper}
+	if err := helper.CheckVersion(ctx, h); err != nil {
+		return err
+	}
+	host, _, _ := net.SplitHostPort(cfg.Listen)
 	mux := http.NewServeMux()
 	n, err := nodeutil.NewNode(cfg.NodeName,
 		func(nodeutil.ProviderConfig) (nodeutil.Provider, vknode.NodeProvider, error) {
-			return &provider{}, nil, nil
+			return newProvider(h, host), nil, nil
 		},
 		nodeutil.WithClient(client),
 		func(nc *nodeutil.NodeConfig) error {
