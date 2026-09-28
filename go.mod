@@ -1,4 +1,4 @@
-module github.com/isdg/orchbus-node
+module github.com/isdg/o5srm
 
 go 1.27.1
 

@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/isdg/orchbus-node/internal/helper"
+	"github.com/isdg/o5srm/internal/helper"
 	vknode "github.com/virtual-kubelet/virtual-kubelet/node"
 	"github.com/virtual-kubelet/virtual-kubelet/node/nodeutil"
 	corev1 "k8s.io/api/core/v1"

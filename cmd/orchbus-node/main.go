@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/isdg/orchbus-node/internal/node"
+	"github.com/isdg/o5srm/internal/node"
 )
 
 func main() {

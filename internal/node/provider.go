@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/isdg/orchbus-node/internal/helper"
+	"github.com/isdg/o5srm/internal/helper"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/virtual-kubelet/virtual-kubelet/errdefs"
 	"github.com/virtual-kubelet/virtual-kubelet/node/api"

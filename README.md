@@ -1,19 +1,23 @@
-# orchbus-node
+# o5srm
 
-A [Virtual Kubelet](https://github.com/virtual-kubelet/virtual-kubelet) provider that registers a
-tmux server as a Kubernetes node, so coding agents run as pods: `kubectl logs` reads the agent,
-`kubectl exec` acts on it, and the scheduler, RBAC and audit of the cluster apply to it.
+The orchbus resource model: the Kubernetes half of orchbus, in Go. It holds
+
+- **orchbus-node**: a [Virtual Kubelet](https://github.com/virtual-kubelet/virtual-kubelet)
+  provider that registers a tmux server as a Kubernetes node, so coding agents run as pods:
+  `kubectl logs` reads the agent, `kubectl exec` acts on it, and the scheduler, RBAC and audit of
+  the cluster apply to it;
+- the `orchbus.io` API types and the operator that reconciles them (coming next).
 
 It is one of three repositories:
 
-- [orchbus](https://github.com/isdg/orchbus): the `orchbus.io` CRDs, the operator, the CLI and
-  the agent driver this node calls for every tmux and Claude Code operation.
-- **orchbus-node**: this repository.
-- o6s: the k9s configuration.
+- [orchbus](https://github.com/isdg/orchbus): the CLI and the agent driver the node calls for
+  every tmux and Claude Code operation.
+- **o5srm**: this repository.
+- [o6s](https://github.com/isdg/o6s): the k9s configuration.
 
 The interfaces between them are written down in orchbus's `docs/contract.md`.
 
-## Status
+## orchbus-node
 
 The node registers, carries the `type=orchbus-tmux` label and the
 `virtual-kubelet.io/provider=orchbus:NoSchedule` taint, and serves an authenticated node API.

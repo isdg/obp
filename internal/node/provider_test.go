@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/isdg/orchbus-node/internal/helper"
+	"github.com/isdg/o5srm/internal/helper"
 	"github.com/virtual-kubelet/virtual-kubelet/errdefs"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

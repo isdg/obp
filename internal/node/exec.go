@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/isdg/orchbus-node/internal/helper"
+	"github.com/isdg/o5srm/internal/helper"
 	"github.com/virtual-kubelet/virtual-kubelet/errdefs"
 	"github.com/virtual-kubelet/virtual-kubelet/node/api"
 	utilexec "k8s.io/utils/exec"
