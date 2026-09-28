@@ -6,8 +6,8 @@ The orchbus resource model: the Kubernetes half of orchbus, in Go. It holds
   provider that registers a tmux server as a Kubernetes node, so coding agents run as pods:
   `kubectl logs` reads the agent, `kubectl exec` acts on it, and the scheduler, RBAC and audit of
   the cluster apply to it;
-- the `orchbus.io/v1alpha1` API types in `api/v1alpha1`, and the operator that reconciles them
-  (next).
+- the `orchbus.io/v1alpha1` API types in `api/v1alpha1`;
+- **orchbus-operator**: the controller-runtime operator that reconciles them.
 
 It is one of three repositories:
 
@@ -27,6 +27,18 @@ subject are immutable, a decision is final, and approving a menu needs a choice 
 
 `make test` runs the API tests against a real kube-apiserver and etcd from envtest; without
 `KUBEBUILDER_ASSETS`, `go test` skips them.
+
+## orchbus-operator
+
+```sh
+make build
+bin/orchbus-operator --kubeconfig ~/.local/state/orchbus/kubeconfig
+```
+
+It marks every new Task `Pending`, the first step of the phases that follow. Its permissions are
+generated from kubebuilder markers into `config/rbac/role.yaml`. `--leader-elect` takes a Lease so
+only one operator reconciles; the metrics endpoint is off unless `--metrics-bind-address` is set.
+Like the node, it reads only the kubeconfig it is given, never `~/.kube/config`.
 
 ## orchbus-node
 

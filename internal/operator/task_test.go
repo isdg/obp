@@ -1,0 +1,128 @@
+package operator
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	v1 "github.com/isdg/o5srm/api/v1alpha1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+)
+
+func task(name string) *v1.Task {
+	return &v1.Task{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"}, Spec: v1.TaskSpec{Prompt: "fix the flaky test", Role: "implementer"}}
+}
+
+func TestNextStatus(t *testing.T) {
+	fresh := task("t")
+	fresh.Status.Iteration = 3
+	s, changed := nextStatus(fresh)
+	if !changed || s.Phase != v1.PhasePending || s.Iteration != 3 {
+		t.Errorf("a new task: %+v changed=%v", s, changed)
+	}
+	started := task("t")
+	started.Status.Phase = v1.PhaseImplementing
+	if _, changed := nextStatus(started); changed {
+		t.Error("a task with a phase must be left alone")
+	}
+}
+
+// c is a client of a real API server whose manager runs the TaskReconciler; nil without envtest.
+var c client.Client
+
+func TestMain(m *testing.M) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		fmt.Println("skipping operator tests against an API server: KUBEBUILDER_ASSETS unset (run make test)")
+		os.Exit(m.Run())
+	}
+	env := &envtest.Environment{CRDDirectoryPaths: []string{filepath.Join("..", "..", "config", "crd", "bases")}, ErrorIfCRDPathMissing: true}
+	cfg, err := env.Start()
+	if err != nil {
+		panic(err)
+	}
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1.AddToScheme(scheme)
+	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
+	if err != nil {
+		panic(err)
+	}
+	if err := (&TaskReconciler{Client: mgr.GetClient()}).SetupWithManager(mgr); err != nil {
+		panic(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { _ = mgr.Start(ctx) }()
+	c = mgr.GetClient()
+	code := m.Run()
+	cancel()
+	_ = env.Stop()
+	os.Exit(code)
+}
+
+func eventually(t *testing.T, cond func() bool) bool {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if cond() {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTheOperatorMarksANewTaskPending(t *testing.T) {
+	if c == nil {
+		t.Skip("no API server")
+	}
+	ctx := context.Background()
+	if err := c.Create(ctx, task("fresh")); err != nil {
+		t.Fatal(err)
+	}
+	var got v1.Task
+	ok := eventually(t, func() bool {
+		return c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "fresh"}, &got) == nil && got.Status.Phase == v1.PhasePending
+	})
+	if !ok {
+		t.Fatalf("phase is %q, want Pending", got.Status.Phase)
+	}
+	owner := ""
+	for _, f := range got.ManagedFields {
+		if f.Subresource == "status" {
+			owner = f.Manager
+		}
+	}
+	if owner != string(FieldOwner) {
+		t.Errorf("status written by %q, want %q", owner, FieldOwner)
+	}
+}
+
+func TestTheOperatorLeavesAStartedTaskAlone(t *testing.T) {
+	if c == nil {
+		t.Skip("no API server")
+	}
+	ctx := context.Background()
+	tk := task("started")
+	if err := c.Create(ctx, tk); err != nil {
+		t.Fatal(err)
+	}
+	var got v1.Task
+	eventually(t, func() bool {
+		return c.Get(ctx, client.ObjectKeyFromObject(tk), &got) == nil && got.Status.Phase == v1.PhasePending
+	})
+	got.Status.Phase = v1.PhaseImplementing
+	if err := c.Status().Update(ctx, &got); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if err := c.Get(ctx, client.ObjectKeyFromObject(tk), &got); err != nil || got.Status.Phase != v1.PhaseImplementing {
+		t.Errorf("phase became %q, want Implementing kept", got.Status.Phase)
+	}
+}

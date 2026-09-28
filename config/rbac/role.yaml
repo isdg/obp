@@ -1,0 +1,22 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: orchbus-operator
+rules:
+- apiGroups:
+  - orchbus.io
+  resources:
+  - tasks
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - orchbus.io
+  resources:
+  - tasks/status
+  verbs:
+  - get
+  - patch
+  - update
