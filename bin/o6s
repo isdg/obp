@@ -2,12 +2,20 @@
 # o6s: k9s over the orchbus cluster, with the o6s configuration.
 set -euo pipefail
 
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
+# shellcheck source=../lib.sh
+. "$here/lib.sh"
+
 state="${XDG_STATE_HOME:-$HOME/.local/state}"
 kubeconfig="${ORCHBUS_KUBECONFIG:-$state/orchbus/kubeconfig}"
 if [ ! -r "$kubeconfig" ]; then
   echo "o6s: no orchbus kubeconfig at $kubeconfig (start the cluster, or set ORCHBUS_KUBECONFIG)" >&2
   exit 1
 fi
+
+# The user's k9s skin, unless O6S_SKIN names another. K9S_SKIN outranks any k9s config file.
+skin="${O6S_SKIN:-$(k9s_skin)}"
+[ -n "$skin" ] && export K9S_SKIN="$skin"
 
 # KUBECONFIG, not only --kubeconfig: plugins run kubectl as child processes, and they must
 # reach the orchbus cluster, never the user's default context.

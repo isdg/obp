@@ -13,6 +13,10 @@ ln -s "$PWD/bin/o6s" ~/.local/bin/o6s
 ```
 
 Files are linked one by one because k9s writes its own state into the same directory.
+`install.sh` also links your own k9s `skins` directory, found like k9s finds it
+(`$K9S_CONFIG_DIR`, then `$XDG_CONFIG_HOME/k9s`, then `~/Library/Application Support/k9s`), and
+`o6s` wears the skin your k9s `config.yaml` selects. Changing your k9s theme changes o6s too;
+`O6S_SKIN=<name>` picks another skin for o6s alone.
 
 ## Run
 
