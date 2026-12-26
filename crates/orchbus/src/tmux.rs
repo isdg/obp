@@ -56,6 +56,23 @@ where
     Ok(s)
 }
 
+/// Every pane on the server, one line of `format` each. An error when tmux
+/// fails, unlike [`query`], so that a failure can't pass for an empty server.
+pub fn list_all(format: &str) -> Result<String> {
+    list_with(Command::new("tmux"), format)
+}
+
+fn list_with(mut tmux: Command, format: &str) -> Result<String> {
+    let out = tmux
+        .args(["list-panes", "-a", "-F", format])
+        .output()
+        .context("failed to run tmux (is it on PATH?)")?;
+    if !out.status.success() {
+        bail!("tmux list-panes failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
 /// The visible screens of `panes`, by pane id, from a single tmux call. A pane
 /// that has closed since it was listed maps to an empty screen.
 pub fn capture_all(panes: &[&str]) -> Result<HashMap<String, String>> {
@@ -83,7 +100,7 @@ fn capture_with(mut tmux: Command, panes: &[&str]) -> Result<HashMap<String, Str
         .args(["source-file", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::piped())
         .spawn()
         .context("failed to run tmux (is it on PATH?)")?;
     // Dropped at the end of the statement: tmux reads to EOF before it runs any.
@@ -94,7 +111,12 @@ fn capture_with(mut tmux: Command, panes: &[&str]) -> Result<HashMap<String, Str
         .write_all(script.as_bytes())
         .context("failed to write to tmux")?;
     let out = child.wait_with_output().context("tmux wait failed")?;
-    Ok(split_screens(&String::from_utf8_lossy(&out.stdout), &marker))
+    let screens = split_screens(&String::from_utf8_lossy(&out.stdout), &marker);
+    // Not the exit status: one closed pane sets it, yet still gets its marker.
+    if panes.iter().any(|p| !screens.contains_key(*p)) {
+        bail!("tmux capture failed: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(screens)
 }
 
 /// Split the output of [`capture_with`]'s script at its `marker <pane>` lines.
@@ -207,6 +229,26 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "{got:?}");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+    }
+
+    #[test]
+    fn a_dead_server_is_an_error() {
+        if Command::new("tmux").arg("-V").output().is_err() {
+            return;
+        }
+        let s = Server(format!("/tmp/orchbus-d{}", std::process::id()).into());
+        let err = capture_with(s.tmux(), &["%0"]).unwrap_err().to_string();
+        assert!(err.starts_with("tmux capture failed: "), "{err}");
+        let err = list_with(s.tmux(), "x").unwrap_err().to_string();
+        assert!(err.starts_with("tmux list-panes failed: "), "{err}");
+    }
+
+    #[test]
+    fn a_screen_never_answered_is_an_error() {
+        let mut tmux = Command::new("sh");
+        tmux.args(["-c", "cat >/dev/null"]);
+        let err = capture_with(tmux, &["%1"]).unwrap_err().to_string();
+        assert!(err.starts_with("tmux capture failed"), "{err}");
     }
 
     #[test]

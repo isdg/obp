@@ -15,7 +15,7 @@
 //! legible as we scale beyond Claude Code.
 
 use crate::tmux;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use orchbus_agent::agent::{self, Agent, Kind};
 use orchbus_agent::classify::{classify, meta, shows_approve_menu, state_from_rank, State};
 use orchbus_agent::probe::{self, Probe, Server};
@@ -380,13 +380,9 @@ fn scan_pane(pane: &Listed, full: &str) -> Option<Row> {
 /// pane, all sessions. `pane_title` stays last — it's the only free-text field, so
 /// the `splitn(6)` parsers can't be tripped by a tab in it.
 fn list_panes() -> Result<String> {
-    tmux::query([
-        "list-panes",
-        "-a",
-        "-F",
+    tmux::list_all(
         "#{pane_id}\t#{pane_current_command}\t#{session_name}:#{window_index}\t#{window_name}\t#{pane_current_path}\t#{pane_title}",
-    ])
-    .context("list-panes failed")
+    )
 }
 
 /// The live pane id for a window named `name` running a known agent, or `None` if
