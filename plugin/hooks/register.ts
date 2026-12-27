@@ -7,6 +7,7 @@ type Ask = {
   question: string
   tool: string
   tool_use_id: string
+  since?: number
 }
 
 type Pane = {
@@ -20,6 +21,8 @@ type Probe = {
   where: Promise<Pane | undefined> | undefined
   main: State
   mainQuestion: string
+  // The main state last written, and when it began: an ask that comes and
+  // goes meanwhile has a clock of its own.
   shown: State | undefined
   since: number
   // Pending asks by tool_use_id.
@@ -87,10 +90,11 @@ async function write($: EngineInterface, p: Probe) {
   const ask: Ask | undefined = p.asks.values().next().value
   const state = ask?.state ?? p.main
   const now = await $.clock.now()
-  if (state !== p.shown) {
-    p.shown = state
+  if (p.main !== p.shown) {
+    p.shown = p.main
     p.since = now
   }
+  if (ask) ask.since ??= now
   const record = {
     v: 1,
     state,
@@ -101,7 +105,7 @@ async function write($: EngineInterface, p: Probe) {
     server_pid: pane.serverPid,
     pane: pane.pane,
     ...(pane.podUid ? { pod_uid: pane.podUid } : {}),
-    since: p.since,
+    since: ask?.since ?? p.since,
     updated: now,
   }
   await $.fs.write(pane.path, `${JSON.stringify(record)}\n`)
