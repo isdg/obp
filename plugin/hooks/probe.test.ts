@@ -235,25 +235,31 @@ test('a check that settles by itself leaves the clock alone', async (
 ) => {
   const w = world(on)
   on('tool.check', () => ({ decision: 'ask' }))
-  on('tool.call', () => ({ content: '' }))
-  const call = async (id: string) => {
-    await $.tool.check({
-      tool: 'Bash', input: { command: 'npm test' }, tool_use_id: id,
-    })
+  on('classic.PermissionRequest', () => ({
+    decision: { behavior: 'allow' as const },
+  }))
+  on('tool.call', async () => {
     await w.clock.advance(10)
-    await $.tool.call({ tool: 'Bash', command: 'npm test', tool_use_id: id })
-  }
+    return { result: {} }
+  })
+  const call = () => $.tool.call({ tool: 'Bash', command: 'npm test' })
   await start($)
   await w.clock.advance(50)
   await $.turn.start({ text: 'go', turnId: 't1' })
   await w.clock.advance(50)
-  await call('b1')
+  await call()
   expect(w.last()).toMatchObject({ state: 'running', since: 1050 })
 
-  await $.turn.complete({ reason: 'completed', turnId: 't1' })
+  await $.turn.complete({
+    answer: 'done',
+    durationMs: 5,
+    isAborted: false,
+    turnId: 't1',
+    reason: 'answer',
+  })
   await w.clock.advance(1000)
   // a subagent goes on after the turn
-  await call('b2')
+  await call()
   expect(w.last()).toMatchObject({ state: 'idle', since: 1110 })
   const asked = w.writes.filter(x => x.record.state === 'approve')
   expect(asked.map(x => x.record.since)).toEqual([1100, 2110])
