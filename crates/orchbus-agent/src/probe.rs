@@ -98,6 +98,19 @@ impl Probe {
             Reported::Idle | Reported::Ended => State::Idle,
         }
     }
+
+    /// Unix seconds since when the pane is in the `shown` state, if that is
+    /// the state reported: a tool check can report `approve` for a moment
+    /// while the pane still shows `running`.
+    pub fn since(&self, shown: State) -> Option<u64> {
+        let reported = match self.state {
+            Reported::Approve => State::Approve,
+            Reported::Input => State::Input,
+            Reported::Running => State::Running,
+            Reported::Idle | Reported::Ended => State::Idle,
+        };
+        (reported == shown && self.since != 0).then_some(self.since / 1000)
+    }
 }
 
 /// May an approval keystroke go to this screen? Only while the menu shows
@@ -177,6 +190,20 @@ mod tests {
         assert_eq!(p("idle").decide(State::Rating, true), State::Rating);
         assert_eq!(p("approve").decide(State::Running, false), State::Running);
         assert_eq!(p("running").decide(State::Approve, true), State::Approve);
+    }
+
+    #[test]
+    fn since_speaks_only_for_the_state_reported() {
+        let p = |s| {
+            let mut p = parse(&probe(s), &server()).unwrap();
+            p.since = 1_798_340_365_439;
+            p
+        };
+        assert_eq!(p("idle").since(State::Idle), Some(1_798_340_365));
+        assert_eq!(p("approve").since(State::Running), None, "a tool check");
+        assert_eq!(p("idle").since(State::Rating), None);
+        let unknown = Probe { since: 0, ..p("idle") };
+        assert_eq!(unknown.since(State::Idle), None);
     }
 
     #[test]

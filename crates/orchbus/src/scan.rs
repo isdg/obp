@@ -19,17 +19,33 @@ use anyhow::Result;
 use orchbus_agent::agent::{self, Agent, Kind};
 use orchbus_agent::classify::{classify, meta, shows_approve_menu, state_from_rank, State};
 use orchbus_agent::probe::{self, Probe, Server};
+use orchbus_agent::transcript::encode_cwd;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
 pub(crate) const TAIL_LINES: usize = 25;
 
-fn cache_path() -> String {
+fn tmp_path(name: &str) -> String {
     let tmp = std::env::var("TMPDIR")
         .ok()
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| "/tmp".into());
-    format!("{}/orchbus.cache", tmp.trim_end_matches('/'))
+    format!("{}/{name}", tmp.trim_end_matches('/'))
+}
+
+fn cache_path() -> String {
+    tmp_path(&cache_name(server()))
+}
+
+/// One cache per server: pane ids mean nothing on another one, nor once a
+/// server restarted.
+fn cache_name(server: Option<&Server>) -> String {
+    match server {
+        Some(s) => {
+            format!("orchbus{}-{}.cache", encode_cwd(&s.socket), s.pid)
+        }
+        None => "orchbus.cache".into(),
+    }
 }
 
 pub(crate) struct Row {
@@ -171,7 +187,7 @@ pub(crate) enum Sort {
 }
 
 fn sort_path() -> String {
-    format!("{}.sort", cache_path())
+    tmp_path("orchbus.cache.sort")
 }
 
 /// The persisted word for a mode — also what `orchbus sort` prints.
@@ -358,12 +374,14 @@ fn scan_pane(pane: &Listed, full: &str) -> Option<Row> {
     if last_lines(full, TAIL_LINES).trim().is_empty() {
         return None;
     }
-    let Observation { state, question, .. } = observe(agent.kind, full, probe_of(pid).as_ref());
+    let probe = probe_of(pid);
+    let probe = probe::of_kind(agent.kind, probe.as_ref());
+    let Observation { state, question, .. } = observe(agent.kind, full, probe);
     let (rank, glyph) = meta(state);
 
     Some(Row {
         rank,
-        since: 0,
+        since: probe.and_then(|p| p.since(state)).unwrap_or(0),
         seen: 0,
         pid: pid.into(),
         agent: agent.tag.into(),
@@ -441,17 +459,18 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Carry each pane's `since` over from `prev` while its state holds, and set it
-/// to `now` when the state changed or the pane is new. With no previous scan at
-/// all nothing is known to be recent, so every pane starts at 0.
+/// Carry each pane's `since` over from `prev` while its state holds. When the
+/// state changed or the pane is new, keep the time its probe gave, else `now`.
+/// With no previous scan at all nothing else is known to be recent, so a pane
+/// without a probe's time starts at 0.
 fn stamp(mut rows: Vec<Row>, prev: Option<&[Row]>, now: u64) -> Vec<Row> {
     for r in &mut rows {
-        r.since = match prev {
-            None => 0,
-            Some(prev) => match prev.iter().find(|p| p.pid == r.pid) {
-                Some(p) if p.rank == r.rank => p.since,
-                _ => now,
-            },
+        let old = prev.and_then(|prev| prev.iter().find(|p| p.pid == r.pid));
+        r.since = match old {
+            Some(p) if p.rank == r.rank && p.since != 0 => p.since,
+            Some(p) if p.rank == r.rank => r.since,
+            _ if r.since != 0 || prev.is_none() => r.since,
+            _ => now,
         };
     }
     rows
@@ -842,6 +861,32 @@ mod tests {
     fn stamp_without_a_previous_scan_claims_no_recency() {
         let rows = stamp(vec![drow(4, "%1", "~/a")], None, 99);
         assert_eq!(rows[0].since, 0);
+    }
+
+    #[test]
+    fn stamp_takes_the_probes_time_only_when_the_state_changes() {
+        let at = |rank, since| Row { since, ..drow(rank, "%1", "~/a") };
+        let since = |row, prev: Option<Row>| {
+            let prev = prev.map(|p| vec![p]);
+            stamp(vec![row], prev.as_deref(), 99)[0].since
+        };
+        assert_eq!(since(at(3, 50), None), 50, "first scan");
+        assert_eq!(since(at(3, 50), Some(at(4, 10))), 50, "changed");
+        assert_eq!(since(at(3, 50), Some(at(3, 10))), 10, "unchanged");
+        assert_eq!(since(at(3, 50), Some(at(3, 0))), 50, "unknown so far");
+        assert_eq!(since(at(3, 0), Some(at(3, 0))), 0, "still unknown");
+    }
+
+    #[test]
+    fn servers_do_not_share_a_cache() {
+        let name = |socket: &str, pid| {
+            cache_name(Some(&Server { socket: socket.into(), pid }))
+        };
+        let lab = name("/private/tmp/tmux-501/lab", 7);
+        assert_eq!(lab, "orchbus-private-tmp-tmux-501-lab-7.cache");
+        assert_ne!(lab, name("/private/tmp/tmux-501/default", 7));
+        assert_ne!(lab, name("/private/tmp/tmux-501/lab", 8), "restarted");
+        assert_eq!(cache_name(None), "orchbus.cache");
     }
 
     #[test]
