@@ -157,7 +157,7 @@ not know.
 | `dir` | working directory, `~` for the home directory |
 | `topic` | the pane title as it is, animated status mark included |
 | `question` | what the agent asks; empty unless `approve` or `input` |
-| `since` | Unix seconds: when the pane entered this `state` |
+| `since` | Unix seconds: when the pane entered this `state`, from the probe; else, and always for `running`, when a scan first saw it |
 | `session_id` | the Claude Code session, from the probe (§5) |
 | `tool`, `tool_use_id` | the call awaiting approval, from the probe |
 | `server` | `{"socket", "pid"}` of the tmux server |

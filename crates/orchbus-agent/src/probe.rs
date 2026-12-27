@@ -100,13 +100,13 @@ impl Probe {
     }
 
     /// Unix seconds since when the pane is in the `shown` state, if that is
-    /// the state reported: a tool check can report `approve` for a moment
-    /// while the pane still shows `running`.
+    /// the state reported. Never for `running`: each tool check reports
+    /// `approve` for a moment, so the probe's clock starts over mid-turn.
     pub fn since(&self, shown: State) -> Option<u64> {
         let reported = match self.state {
             Reported::Approve => State::Approve,
             Reported::Input => State::Input,
-            Reported::Running => State::Running,
+            Reported::Running => return None,
             Reported::Idle | Reported::Ended => State::Idle,
         };
         (reported == shown && self.since != 0).then_some(self.since / 1000)
@@ -201,6 +201,7 @@ mod tests {
         };
         assert_eq!(p("idle").since(State::Idle), Some(1_798_340_365));
         assert_eq!(p("approve").since(State::Running), None, "a tool check");
+        assert_eq!(p("running").since(State::Running), None, "restarted by it");
         assert_eq!(p("idle").since(State::Rating), None);
         let unknown = Probe { since: 0, ..p("idle") };
         assert_eq!(unknown.since(State::Idle), None);

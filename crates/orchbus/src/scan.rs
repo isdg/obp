@@ -480,18 +480,21 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// Carry each pane's `since` over from `prev` while its state holds. When the
-/// state changed or the pane is new, keep the time its probe gave, else `now`.
-/// With no previous scan at all nothing else is known to be recent, so a pane
-/// without a probe's time starts at 0.
+/// A probe's `since` is exact, so it stays. Otherwise carry the pane's over
+/// from `prev` while its state holds, and set it to `now` when the state
+/// changed or the pane is new. With no previous scan at all nothing is known
+/// to be recent, so it starts at 0.
 fn stamp(mut rows: Vec<Row>, prev: Option<&[Row]>, now: u64) -> Vec<Row> {
     for r in &mut rows {
-        let old = prev.and_then(|prev| prev.iter().find(|p| p.pid == r.pid));
-        r.since = match old {
-            Some(p) if p.rank == r.rank && p.since != 0 => p.since,
-            Some(p) if p.rank == r.rank => r.since,
-            _ if r.since != 0 || prev.is_none() => r.since,
-            _ => now,
+        if r.since != 0 {
+            continue;
+        }
+        r.since = match prev {
+            None => 0,
+            Some(prev) => match prev.iter().find(|p| p.pid == r.pid) {
+                Some(p) if p.rank == r.rank => p.since,
+                _ => now,
+            },
         };
     }
     rows
@@ -889,16 +892,17 @@ mod tests {
     }
 
     #[test]
-    fn stamp_takes_the_probes_time_only_when_the_state_changes() {
+    fn stamp_takes_the_probes_time_first() {
         let at = |rank, since| Row { since, ..drow(rank, "%1", "~/a") };
         let since = |row, prev: Option<Row>| {
             let prev = prev.map(|p| vec![p]);
             stamp(vec![row], prev.as_deref(), 99)[0].since
         };
-        assert_eq!(since(at(3, 50), None), 50, "first scan");
-        assert_eq!(since(at(3, 50), Some(at(4, 10))), 50, "changed");
-        assert_eq!(since(at(3, 50), Some(at(3, 10))), 10, "unchanged");
-        assert_eq!(since(at(3, 50), Some(at(3, 0))), 50, "unknown so far");
+        assert_eq!(since(at(4, 50), None), 50, "first scan");
+        assert_eq!(since(at(4, 50), Some(at(3, 10))), 50, "changed");
+        assert_eq!(since(at(4, 50), Some(at(4, 10))), 50, "a turn unseen");
+        assert_eq!(since(at(3, 0), Some(at(3, 10))), 10, "running on");
+        assert_eq!(since(at(3, 0), Some(at(4, 10))), 99, "running now");
         assert_eq!(since(at(3, 0), Some(at(3, 0))), 0, "still unknown");
     }
 
