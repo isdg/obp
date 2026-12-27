@@ -94,7 +94,7 @@ async function write($: EngineInterface, p: Probe) {
     p.shown = p.main
     p.since = now
   }
-  if (ask) ask.since ??= now
+  for (const pending of p.asks.values()) pending.since ??= now
   const record = {
     v: 1,
     state,
@@ -167,7 +167,8 @@ export const register: Register = on => {
     const verdict = await next(e)
     const id = e.tool_use_id
     if (verdict.decision === 'ask' && id) {
-      p.asks.set(id, asking(e.tool, e.input, id))
+      const since = p.asks.get(id)?.since
+      p.asks.set(id, { ...asking(e.tool, e.input, id), since })
       await publish($, p)
     }
     return verdict

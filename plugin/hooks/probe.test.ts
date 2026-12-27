@@ -264,3 +264,31 @@ test('a check that settles by itself leaves the clock alone', async (
   const asked = w.writes.filter(x => x.record.state === 'approve')
   expect(asked.map(x => x.record.since)).toEqual([1100, 2110])
 })
+
+test('an ask behind another keeps the time it was made', async ($, on) => {
+  const w = world(on)
+  on('tool.check', () => ({ decision: 'ask' }))
+  on('classic.PermissionRequest', () => ({
+    decision: { behavior: 'allow' as const },
+  }))
+  let finish = () => {}
+  const first = new Promise<void>(done => { finish = done })
+  on('tool.call', async (_, e) => {
+    if (e.tool === 'Bash') await first
+    return { result: {} }
+  })
+  await start($)
+  await w.clock.advance(100)
+  const long = $.tool.call({ tool: 'Bash', command: 'npm test' })
+  while (w.last()?.tool !== 'Bash') await Promise.resolve()
+  await w.clock.advance(1000)
+  const question = $.tool.check({
+    tool: 'Read', input: { file_path: '/x' }, tool_use_id: 'r1',
+  })
+  await question
+  await w.clock.advance(60000)
+  finish()
+  await long
+
+  expect(w.last()).toMatchObject({ tool_use_id: 'r1', since: 2100 })
+})
