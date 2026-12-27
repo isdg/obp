@@ -139,3 +139,29 @@ inside the agent to one file per tmux pane.
 - Decisions are written to `spec.decision` (`pending`, `approved`, `denied`) and `spec.choice`.
   CRDs have no custom subresources, so ValidatingAdmissionPolicies enforce who may decide:
   nobody in `chain`; `land` and `budget` by humans only; `subject` and `kind` immutable.
+
+## 7. Scan output
+
+`orchbus scan --json` prints one JSON array for one tmux server, the one in
+`$TMUX` or else the default: an object per pane showing an agent. rcd
+(`isdg/rcd`) reads it. Fields may be added; a reader ignores those it does
+not know.
+
+| Field | Meaning |
+|---|---|
+| `pane` | the pane id, `%12` |
+| `state` | `approve`, `input`, `running`, `idle`, `rating` or `unknown` |
+| `glyph` | the state's mark in the cockpit, `[!]` |
+| `agent` | the runtime's tag: `CC`, `CX`, `FX`, ... |
+| `window`, `name` | `session:index`, and the tmux window's name |
+| `dir` | working directory, `~` for the home directory |
+| `topic` | the pane title as it is, animated status mark included |
+| `question` | what the agent asks; empty unless `approve` or `input` |
+| `since` | Unix seconds: when the pane entered this `state` |
+| `session_id` | the Claude Code session, from the probe (§5) |
+| `tool`, `tool_use_id` | the call awaiting approval, from the probe |
+| `server` | `{"socket", "pid"}` of the tmux server |
+
+The last five are `null` when unknown. `session_id`, `tool` and
+`tool_use_id` are always `null` on rows read back from the cache: all of
+them under `--cache`, all but the one rescanned by `scan PANE --json`.

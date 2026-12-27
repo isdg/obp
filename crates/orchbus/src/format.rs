@@ -7,6 +7,7 @@
 
 use crate::scan::Row;
 use orchbus_agent::classify::{self, State};
+use orchbus_agent::probe::Server;
 use serde::Serialize;
 use std::io::IsTerminal;
 
@@ -111,10 +112,26 @@ struct RowView<'a> {
     name: &'a str,
     topic: &'a str,
     question: &'a str,
+    /// Unix seconds since when the pane is in `state`.
+    since: Option<u64>,
+    session_id: Option<&'a str>,
+    tool: Option<&'a str>,
+    tool_use_id: Option<&'a str>,
+    server: Option<ServerView<'a>>,
 }
 
-/// The scanned rows as a JSON array (for `scan --json` / `list --json`).
-pub fn json_rows(rows: &[Row]) -> String {
+#[derive(Serialize)]
+struct ServerView<'a> {
+    socket: &'a str,
+    pid: u32,
+}
+
+/// The scanned rows as a JSON array (for `scan --json` / `list --json`), all
+/// on `server`. What a scan can't tell is null (contract §7).
+pub fn json_rows(rows: &[Row], server: Option<&Server>) -> String {
+    fn known(s: &str) -> Option<&str> {
+        (!s.is_empty()).then_some(s)
+    }
     let views: Vec<RowView> = rows
         .iter()
         .map(|r| RowView {
@@ -127,6 +144,12 @@ pub fn json_rows(rows: &[Row]) -> String {
             name: &r.name,
             topic: &r.title,
             question: &r.question,
+            since: (r.since != 0).then_some(r.since),
+            session_id: known(&r.call.session_id),
+            tool: known(&r.call.tool),
+            tool_use_id: known(&r.call.tool_use_id),
+            server: server
+                .map(|s| ServerView { socket: &s.socket, pid: s.pid }),
         })
         .collect();
     serde_json::to_string(&views).unwrap_or_else(|_| "[]".into())
@@ -157,6 +180,7 @@ pub fn status_json(rows: &[Row]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scan::Call;
 
     fn row(rank: u8, glyph: &str, swin: &str, title: &str, question: &str) -> Row {
         row_in(rank, glyph, swin, "~/p", title, question)
@@ -175,6 +199,7 @@ mod tests {
             cwd: cwd.into(),
             title: title.into(),
             question: question.into(),
+            call: Call::default(),
         }
     }
 
@@ -216,12 +241,35 @@ mod tests {
 
     #[test]
     fn json_rows_shape() {
-        let out = json_rows(&[row(1, "[!]", "s:1", "topic", "proceed?")]);
+        let row = row(1, "[!]", "s:1", "topic", "proceed?");
+        let out = json_rows(&[row], None);
         assert!(out.starts_with('['));
         assert!(out.contains(r#""state":"approve""#));
         assert!(out.contains(r#""window":"s:1""#));
         assert!(out.contains(r#""name":"slug""#));
         assert!(out.contains(r#""question":"proceed?""#));
+        for unknown in ["since", "session_id", "tool", "tool_use_id", "server"]
+        {
+            assert!(out.contains(&format!(r#""{unknown}":null"#)), "{out}");
+        }
+    }
+
+    #[test]
+    fn json_rows_carry_the_call_and_the_server() {
+        let mut row = row(1, "[!]", "s:1", "topic", "proceed?");
+        row.since = 1_798_340_365;
+        row.call = Call {
+            session_id: "5a1".into(),
+            tool: "Bash".into(),
+            tool_use_id: "t1".into(),
+        };
+        let server = Server { socket: "/tmp/tmux-501/lab".into(), pid: 7 };
+        let out = json_rows(&[row], Some(&server));
+        assert!(out.contains(concat!(
+            r#""since":1798340365,"session_id":"5a1","tool":"Bash","#,
+            r#""tool_use_id":"t1","#,
+            r#""server":{"socket":"/tmp/tmux-501/lab","pid":7}"#
+        )));
     }
 
     #[test]

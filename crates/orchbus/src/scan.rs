@@ -67,6 +67,16 @@ pub(crate) struct Row {
     pub(crate) cwd: String,
     pub(crate) title: String,
     pub(crate) question: String,
+    /// What only a probe tells; never cached, so empty on a cached row.
+    pub(crate) call: Call,
+}
+
+/// The Claude Code session in a pane and the call it asks approval for.
+#[derive(Clone, Default)]
+pub(crate) struct Call {
+    pub(crate) session_id: String,
+    pub(crate) tool: String,
+    pub(crate) tool_use_id: String,
 }
 
 impl Row {
@@ -148,6 +158,7 @@ impl Row {
             cwd: f[7].into(),
             title: f[8].into(),
             question: f[9].into(),
+            call: Call::default(),
         })
     }
 }
@@ -293,6 +304,7 @@ pub(crate) fn live_question(text: &str, state: State) -> String {
 pub(crate) struct Observation {
     pub(crate) state: State,
     pub(crate) question: String,
+    pub(crate) tool: String,
     pub(crate) tool_use_id: String,
     pub(crate) source: &'static str,
 }
@@ -304,6 +316,7 @@ pub(crate) fn observe(kind: Kind, screen: &str, probe: Option<&Probe>) -> Observ
         return Observation {
             state: scraped,
             question: live_question(&text, scraped),
+            tool: String::new(),
             tool_use_id: String::new(),
             source: "screen",
         };
@@ -311,6 +324,10 @@ pub(crate) fn observe(kind: Kind, screen: &str, probe: Option<&Probe>) -> Observ
     // The whole visible screen: a tall dialog's menu can sit above the tail.
     let state = p.decide(scraped, shows_approve_menu(kind, screen));
     let asking = matches!(state, State::Approve | State::Input);
+    let named = |s: &String| match state {
+        State::Approve => s.clone(),
+        _ => String::new(),
+    };
     Observation {
         state,
         question: match (asking, p.question.is_empty()) {
@@ -318,13 +335,14 @@ pub(crate) fn observe(kind: Kind, screen: &str, probe: Option<&Probe>) -> Observ
             (true, true) => live_question(&text, state),
             (true, false) => p.question.replace('\t', " "),
         },
-        tool_use_id: if state == State::Approve { p.tool_use_id.clone() } else { String::new() },
+        tool: named(&p.tool),
+        tool_use_id: named(&p.tool_use_id),
         source: "probe",
     }
 }
 
 /// The default tmux server, asked once per process.
-fn server() -> Option<&'static Server> {
+pub(crate) fn server() -> Option<&'static Server> {
     static SERVER: OnceLock<Option<Server>> = OnceLock::new();
     SERVER
         .get_or_init(|| {
@@ -376,7 +394,9 @@ fn scan_pane(pane: &Listed, full: &str) -> Option<Row> {
     }
     let probe = probe_of(pid);
     let probe = probe::of_kind(agent.kind, probe.as_ref());
-    let Observation { state, question, .. } = observe(agent.kind, full, probe);
+    let Observation { state, question, tool, tool_use_id, .. } =
+        observe(agent.kind, full, probe);
+    let session_id = probe.map_or_else(String::new, |p| p.session_id.clone());
     let (rank, glyph) = meta(state);
 
     Some(Row {
@@ -391,6 +411,7 @@ fn scan_pane(pane: &Listed, full: &str) -> Option<Row> {
         cwd: home_relative(cwd).replace('\t', ""),
         title: title.replace('\t', ""),
         question,
+        call: Call { session_id, tool, tool_use_id },
     })
 }
 
@@ -644,6 +665,7 @@ mod tests {
             cwd: "~/rc".into(),
             title: "topic".into(),
             question: "proceed?".into(),
+            call: Call::default(),
         };
         let back = Row::from_cache_line(&r.cache_line()).unwrap();
         assert_eq!(back.pid, "%3");
@@ -675,6 +697,7 @@ mod tests {
             cwd: "~/rc".into(),
             title: "topic".into(),
             question: String::new(),
+            call: Call::default(),
         };
         let back = Row::from_cache_line(&r.cache_line()).unwrap();
         assert_eq!(back.title, "topic");
@@ -744,6 +767,7 @@ mod tests {
             name: String::new(),
             title: String::new(),
             question: String::new(),
+            call: Call::default(),
         };
         // rank 1 == Approve; everything else is excluded.
         let rows = vec![mk(1, "%1"), mk(3, "%2"), mk(1, "%3"), mk(2, "%4")];
@@ -763,6 +787,7 @@ mod tests {
             cwd: cwd.into(),
             title: "t".into(),
             question: "q".into(),
+            call: Call::default(),
         }
     }
 
@@ -969,6 +994,7 @@ mod tests {
         assert_eq!(o.state, State::Approve);
         assert_eq!(o.question, "Bash: git push");
         assert_eq!((o.tool_use_id.as_str(), o.source), ("t1", "probe"));
+        assert_eq!(o.tool, "Bash");
     }
 
     #[test]
@@ -976,6 +1002,7 @@ mod tests {
         let o = observe(Kind::Claude, "✻ Running (3s · esc to interrupt)", Some(&probe("approve")));
         assert_eq!(o.state, State::Running, "dialog answered, tool running");
         assert_eq!((o.question.as_str(), o.tool_use_id.as_str()), ("", ""));
+        assert_eq!(o.tool, "");
         let o = observe(Kind::Claude, MENU, Some(&probe("idle")));
         assert_eq!((o.state, o.question.as_str()), (State::Idle, ""));
     }

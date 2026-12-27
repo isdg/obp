@@ -208,7 +208,7 @@ fn main() -> Result<std::process::ExitCode> {
         Cmd::Scan { cache, json, pane } => {
             tmux::require_server()?;
             let out = if json {
-                format::json_rows(&scan::collect(cache, pane)?)
+                format::json_rows(&scan::collect(cache, pane)?, scan::server())
             } else {
                 scan::dispatch(cache, pane)?
             };
@@ -224,7 +224,7 @@ fn main() -> Result<std::process::ExitCode> {
         Cmd::List { json } => {
             tmux::require_server()?;
             let rows = scan::collect(false, None)?;
-            let out = if json { format::json_rows(&rows) } else { format::human(&rows) };
+            let out = if json { format::json_rows(&rows, scan::server()) } else { format::human(&rows) };
             if !out.is_empty() {
                 println!("{out}");
             }
