@@ -1,6 +1,6 @@
 # obp — instructions for Claude Code
 
-This repo builds **obp** (orchestrator bus protocol), a tmux cockpit for
+This repo builds **obp** (orchestrator bus plane), a tmux cockpit for
 driving many Claude Code sessions. It also lets *you* orchestrate sub-work
 **visibly**.
 

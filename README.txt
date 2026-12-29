@@ -1,7 +1,7 @@
 OBP
 ===
 
-obp, the orchestrator bus protocol: a tmux cockpit for driving many Claude
+obp, the orchestrator bus plane: a tmux cockpit for driving many Claude
 Code sessions at once, and Codex and fx ones beside them: seen and approved,
 not spawned. When you run a dozen sessions across tmux panes, the bottleneck
 is you tabbing around to find which agent is blocked. obp scans every pane,
