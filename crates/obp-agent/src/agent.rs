@@ -1,12 +1,12 @@
-//! Registry of the terminal agents orchbus can observe and drive.
+//! Registry of the terminal agents obp can observe and drive.
 //!
 //! `pane_current_command` tells us which agent runs in a pane; the registry maps
 //! that to a short display tag (shown as a column in the cockpit) and — for agents
-//! orchbus can *launch* — to a command-line builder used by `spawn`/`revise`/`fork`.
+//! obp can *launch* — to a command-line builder used by `spawn`/`revise`/`fork`.
 //!
 //! Only Claude Code can be launched. `codex` and `fx` are read and approved from
 //! their own screens (`classify`), `opencode` is only detected; none of the three
-//! has an argv builder yet. Add a kind below to teach orchbus a new agent.
+//! has an argv builder yet. Add a kind below to teach obp a new agent.
 
 use anyhow::{bail, Context, Result};
 use std::io::Write;
@@ -33,10 +33,10 @@ pub struct Launch<'a> {
     pub role: Option<&'a str>,
     /// Headless run capturing structured JSON (`-p --output-format json`).
     pub headless: bool,
-    /// Raw arguments forwarded verbatim, appended after everything orchbus sets —
-    /// how `orchbus claude` hands the user's own flags (and their prompt) straight
+    /// Raw arguments forwarded verbatim, appended after everything obp sets —
+    /// how `obp claude` hands the user's own flags (and their prompt) straight
     /// to the agent. Later flags win for single-value options, so these override
-    /// orchbus's defaults; genuinely conflicting pairs are suppressed by the caller.
+    /// obp's defaults; genuinely conflicting pairs are suppressed by the caller.
     pub extra: &'a [String],
     /// The user prompt (trailing positional).
     pub prompt: Option<&'a str>,
@@ -58,7 +58,7 @@ pub struct Agent {
     pub kind: Kind,
 }
 
-/// Every agent orchbus knows. Order is irrelevant; `command` is the key.
+/// Every agent obp knows. Order is irrelevant; `command` is the key.
 static REGISTRY: &[Agent] = &[
     Agent { tag: "CC", command: "claude", kind: Kind::Claude },
     Agent { tag: "CX", command: "codex", kind: Kind::Codex },

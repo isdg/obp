@@ -86,7 +86,7 @@ fn capture_with(mut tmux: Command, panes: &[&str]) -> Result<HashMap<String, Str
         return Ok(HashMap::new());
     }
     // Random, so no screen can hold it, even one showing this file.
-    let marker = format!("orchbus-{}", uuid::Uuid::new_v4());
+    let marker = format!("obp-{}", uuid::Uuid::new_v4());
     // `%%`, because display-message runs its text through strftime.
     let script: String = panes
         .iter()
@@ -170,12 +170,12 @@ mod tests {
 
     #[test]
     fn splits_screens_at_the_marker_only() {
-        let out = "M %1\none\n\ntwo\nM %2\nM %3\norchbus-x %9\n\n";
+        let out = "M %1\none\n\ntwo\nM %2\nM %3\nobp-x %9\n\n";
         let screens = split_screens(out, "M");
         assert_eq!(screens.len(), 3);
         assert_eq!(screens["%1"], "one\n\ntwo");
         assert_eq!(screens["%2"], "", "a closed pane prints nothing");
-        assert_eq!(screens["%3"], "orchbus-x %9\n", "marker-like text stays");
+        assert_eq!(screens["%3"], "obp-x %9\n", "marker-like text stays");
     }
 
     /// A private server on its own socket path, killed on drop.
@@ -213,7 +213,7 @@ mod tests {
         if Command::new("tmux").arg("-V").output().is_err() {
             return;
         }
-        let s = Server(format!("/tmp/orchbus-c{}", std::process::id()).into());
+        let s = Server(format!("/tmp/obp-c{}", std::process::id()).into());
         let a = s.window(&["new-session"], "first");
         let gone = s.window(&["new-window"], "gone");
         let b = s.window(&["new-window"], "last");
@@ -236,7 +236,7 @@ mod tests {
         if Command::new("tmux").arg("-V").output().is_err() {
             return;
         }
-        let s = Server(format!("/tmp/orchbus-d{}", std::process::id()).into());
+        let s = Server(format!("/tmp/obp-d{}", std::process::id()).into());
         let err = capture_with(s.tmux(), &["%0"]).unwrap_err().to_string();
         assert!(err.starts_with("tmux capture failed: "), "{err}");
         let err = list_with(s.tmux(), "x").unwrap_err().to_string();

@@ -1,6 +1,6 @@
-//! `orchbus spawn` — launch a tagged agent in an isolated git worktree.
+//! `obp spawn` — launch a tagged agent in an isolated git worktree.
 //!
-//! This is where orchbus stops being observe-only. It creates a worktree on a
+//! This is where obp stops being observe-only. It creates a worktree on a
 //! fresh branch, pins a session id, launches the agent (per its tag/role) in a new
 //! tmux window, and records everything under a short slug so `review`/`revise`/
 //! `fork` can find it later. Because the agent runs in an isolated worktree, we can
@@ -8,7 +8,7 @@
 
 use crate::{git, state, tags, tmux};
 use anyhow::{Context, Result};
-use orchbus_agent::agent;
+use obp_agent::agent;
 use std::collections::BTreeSet;
 
 /// Spawn an agent for `prompt` under role `tag_name`. Returns the assigned slug.
@@ -32,7 +32,7 @@ pub fn run(prompt: &str, tag_name: &str, branch: Option<&str>, no_skip: bool) ->
             prompt: Some(prompt),
             ..Default::default()
         })
-        .with_context(|| format!("orchbus can't drive agent '{}' yet", tag.agent))?;
+        .with_context(|| format!("obp can't drive agent '{}' yet", tag.agent))?;
 
     open(&slugify(prompt), tag_name, &tag.agent, branch, &session_id, argv)
 }

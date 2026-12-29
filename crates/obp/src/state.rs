@@ -1,4 +1,4 @@
-//! Per-slug record of an orchbus-spawned agent, persisted to `.orchbus/state.json`.
+//! Per-slug record of an obp-spawned agent, persisted to `.orchbus/state.json`.
 //!
 //! This is what makes fork/resume/review deterministic: spawn pins a `session_id`
 //! and records where the agent lives (worktree, branch, base commit) under a short
@@ -15,7 +15,7 @@ pub struct Entry {
     pub slug: String,
     /// Absolute path of the agent's git worktree.
     pub worktree: String,
-    /// Branch the worktree is on (`orchbus/<slug>`).
+    /// Branch the worktree is on (`obp/<slug>`).
     pub branch: String,
     /// Commit the branch forked from — the review diff base.
     pub base: String,
@@ -47,7 +47,7 @@ pub fn load() -> Result<BTreeMap<String, Entry>> {
 pub fn get(slug: &str) -> Result<Entry> {
     load()?
         .remove(slug)
-        .with_context(|| format!("no spawned agent '{slug}' (see `orchbus list` / .orchbus/state.json)"))
+        .with_context(|| format!("no spawned agent '{slug}' (see `obp list` / .orchbus/state.json)"))
 }
 
 /// Insert or replace an entry, then persist the whole store atomically.

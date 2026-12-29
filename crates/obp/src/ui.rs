@@ -111,7 +111,7 @@ pub fn run(fresh: bool) -> Result<()> {
     tmux::fzf_interactive(&args, init)
 }
 
-/// Open the cockpit as a real tmux window, reusing an existing `orchbus` window
+/// Open the cockpit as a real tmux window, reusing an existing `obp` window
 /// (in any session) instead of spawning a duplicate.
 pub fn open() -> Result<()> {
     let existing = tmux::query([
@@ -123,11 +123,11 @@ pub fn open() -> Result<()> {
     .lines()
     .find_map(|l| {
         let (name, target) = l.split_once(' ')?;
-        (name == "orchbus").then(|| target.to_string())
+        (name == "obp").then(|| target.to_string())
     });
 
     match existing {
         Some(target) => tmux::run(["switch-client", "-t", &target]),
-        None => tmux::run(["new-window", "-n", "orchbus", &format!("{} ui --fresh", exe()?)]),
+        None => tmux::run(["new-window", "-n", "obp", &format!("{} ui --fresh", exe()?)]),
     }
 }

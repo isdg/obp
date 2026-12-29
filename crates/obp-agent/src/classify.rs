@@ -150,7 +150,7 @@ pub fn meta(state: State) -> (u8, &'static str) {
 }
 
 /// Is the agent's approve menu currently showing? Used by `approve` to close the
-/// race between orchbus's periodic scan and the user's keypress.
+/// race between obp's periodic scan and the user's keypress.
 pub fn shows_approve_menu(kind: Kind, text: &str) -> bool {
     match kind {
         Kind::Claude | Kind::Opencode => APPROVE_MENU.is_match(text),

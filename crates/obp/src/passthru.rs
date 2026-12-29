@@ -1,5 +1,5 @@
-//! `orchbus claude [ARGS…]` — run Claude Code natively, with every one of its own
-//! flags, but wrapped in orchbus's isolation and bookkeeping.
+//! `obp claude [ARGS…]` — run Claude Code natively, with every one of its own
+//! flags, but wrapped in obp's isolation and bookkeeping.
 //!
 //! The tag profiles (`plan`/`implement`/`review`) are opinionated on purpose: they
 //! decide the permission mode, the role prompt, headless-vs-pane. This verb is the
@@ -7,7 +7,7 @@
 //! `--effort`, `-p`, anything — and still get the worktree, the tracked slug, and a
 //! window the cockpit can see (so `list`/`status`/`wait`/`review`/`fork` keep working).
 //!
-//! Everything after the verb is forwarded verbatim. orchbus injects only two things,
+//! Everything after the verb is forwarded verbatim. obp injects only two things,
 //! and only when the caller hasn't spoken for them:
 //!   * `--session-id <uuid>` — unless the args already manage a session
 //!     (`--resume`/`--continue`/`--session-id`), so `fork`/`revise` stay deterministic.
@@ -16,9 +16,9 @@
 
 use crate::spawn;
 use anyhow::{Context, Result};
-use orchbus_agent::agent;
+use obp_agent::agent;
 
-/// Flags that mean "I'm managing the session myself" — orchbus must not also pin a
+/// Flags that mean "I'm managing the session myself" — obp must not also pin a
 /// fresh `--session-id` (claude rejects the conflicting pair).
 const SESSION_FLAGS: &[&str] =
     &["--session-id", "--resume", "-r", "--continue", "-c", "--fork-session", "--from-pr"];
@@ -57,7 +57,7 @@ pub fn run(args: &[String], slug: Option<&str>, branch: Option<&str>, no_skip: b
             extra: args,
             ..Default::default()
         })
-        .context("orchbus can't drive agent 'claude' yet")?;
+        .context("obp can't drive agent 'claude' yet")?;
 
     let base = slug.map(str::to_string).unwrap_or_else(|| slug_base(args));
     spawn::open(&base, "claude", "claude", branch, &session_id, argv)
@@ -103,7 +103,7 @@ mod tests {
         args.iter().map(|s| s.to_string()).collect()
     }
 
-    /// The whole point: the user's flags survive verbatim, after orchbus's own.
+    /// The whole point: the user's flags survive verbatim, after obp's own.
     fn argv_for(args: &[&str], no_skip: bool) -> Vec<String> {
         let args = v(args);
         let owns = has_flag(&args, SESSION_FLAGS);
@@ -150,7 +150,7 @@ mod tests {
             assert_eq!(
                 argv.iter().filter(|s| *s == "--dangerously-skip-permissions").count(),
                 usize::from(own[0] == "--dangerously-skip-permissions"),
-                "orchbus must not add a second permission flag for {own:?}",
+                "obp must not add a second permission flag for {own:?}",
             );
         }
     }

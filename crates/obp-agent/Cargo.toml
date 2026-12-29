@@ -1,5 +1,5 @@
 [package]
-name = "orchbus-agent"
+name = "obp-agent"
 version = "0.1.0"
 edition = "2021"
 description = "Drive terminal coding agents: detect, classify their screen, build their argv, read their transcripts"

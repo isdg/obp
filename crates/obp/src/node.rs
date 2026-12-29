@@ -1,4 +1,4 @@
-//! `orchbus node <verb>`: the helper orchbus-node calls for every tmux operation
+//! `obp node <verb>`: the helper obp-node calls for every tmux operation
 //! (contract v0 §4). Each verb reads one JSON object on stdin and writes one JSON
 //! value on stdout; failures exit 1 with `{"error": "..."}`.
 //!
@@ -7,8 +7,8 @@
 use crate::scan;
 use anyhow::{bail, Context, Result};
 use clap::Subcommand;
-use orchbus_agent::probe::{self, Probe, Server};
-use orchbus_agent::{agent, classify, keys};
+use obp_agent::probe::{self, Probe, Server};
+use obp_agent::{agent, classify, keys};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -36,7 +36,7 @@ pub enum Verb {
     Spawn,
     /// Kill the pane running `uid`; `killed` is false when there was none.
     Kill,
-    /// Every pane carrying an orchbus uid.
+    /// Every pane carrying an obp uid.
     ListPanes,
     /// The on-screen state of the pane running `uid`.
     State,

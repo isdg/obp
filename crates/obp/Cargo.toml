@@ -1,15 +1,15 @@
 [package]
-name = "orchbus"
+name = "obp"
 version = "0.1.0"
 edition = "2021"
 description = "tmux cockpit for triaging/approving Claude Code sessions across panes"
 
 [[bin]]
-name = "orchbus"
+name = "obp"
 path = "src/main.rs"
 
 [dependencies]
-orchbus-agent = { path = "../orchbus-agent" }
+obp-agent = { path = "../obp-agent" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 regex = "1"

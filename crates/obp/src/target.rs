@@ -1,8 +1,8 @@
 //! Resolve a user-friendly target into a concrete tmux `pane_id`.
 //!
 //! The cockpit always drives panes by `pane_id` (e.g. `%23`), but from the shell
-//! it's nicer to say `orchbus approve stih:1` (a `session:window`) or
-//! `orchbus approve deploy` (a window *name*). `resolve` accepts any of the three
+//! it's nicer to say `obp approve stih:1` (a `session:window`) or
+//! `obp approve deploy` (a window *name*). `resolve` accepts any of the three
 //! and hands back a single `pane_id`, erroring clearly on no-match / ambiguity so
 //! a stray keypress never lands on the wrong pane.
 

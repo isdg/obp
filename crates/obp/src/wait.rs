@@ -1,7 +1,7 @@
-//! `orchbus wait <slug>` — block until a spawned agent settles, so a driving
+//! `obp wait <slug>` — block until a spawned agent settles, so a driving
 //! session can sequence `spawn → wait → review` without hand-rolling a poll loop.
 //!
-//! It reuses `scan::window_state` (the same per-slug state `orchbus status <slug>`
+//! It reuses `scan::window_state` (the same per-slug state `obp status <slug>`
 //! reports) on a ~1s cadence — the cockpit's refresh rhythm — and returns as soon
 //! as the agent reaches a settled state (or the one named by `--for`). A vanished
 //! window or an elapsed timeout is an error (non-zero exit), so scripts can tell
@@ -9,7 +9,7 @@
 
 use crate::{scan, state};
 use anyhow::{bail, Result};
-use orchbus_agent::classify::{label, State};
+use obp_agent::classify::{label, State};
 use std::time::{Duration, Instant};
 
 /// Poll interval — matches the cockpit's ~1s auto-refresh.

@@ -1,4 +1,4 @@
-//! `orchbus fork <slug>` — branch a divergent line of work from an existing agent
+//! `obp fork <slug>` — branch a divergent line of work from an existing agent
 //! session, leaving the parent untouched.
 //!
 //! The code is branched from the parent's branch tip into a new worktree; the
@@ -9,7 +9,7 @@
 
 use crate::{git, spawn, state, tmux};
 use anyhow::{Context, Result};
-use orchbus_agent::agent;
+use obp_agent::agent;
 use std::collections::BTreeSet;
 
 /// A benign first turn whose only job is to make `--fork-session` mint a new id we
@@ -45,7 +45,7 @@ pub fn run(parent_slug: &str, tag: Option<&str>, prompt: Option<&str>) -> Result
             prompt: Some(PROBE),
             ..Default::default()
         })
-        .with_context(|| format!("orchbus can't drive agent '{}' yet", parent.agent))?;
+        .with_context(|| format!("obp can't drive agent '{}' yet", parent.agent))?;
     let stdout = agent::run_capture(&probe_argv, &worktree, "")?;
     let (_, new_id) = agent::parse_result(&stdout)?;
     let new_id = new_id.context("fork did not report a new session id")?;
@@ -69,7 +69,7 @@ pub fn run(parent_slug: &str, tag: Option<&str>, prompt: Option<&str>) -> Result
             prompt,
             ..Default::default()
         })
-        .with_context(|| format!("orchbus can't drive agent '{}' yet", parent.agent))?;
+        .with_context(|| format!("obp can't drive agent '{}' yet", parent.agent))?;
     let mut cmd: Vec<String> =
         vec!["new-window".into(), "-c".into(), worktree_str, "-n".into(), slug.clone()];
     cmd.extend(int_argv);

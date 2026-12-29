@@ -16,10 +16,10 @@
 
 use crate::tmux;
 use anyhow::Result;
-use orchbus_agent::agent::{self, Agent, Kind};
-use orchbus_agent::classify::{classify, meta, shows_approve_menu, state_from_rank, State};
-use orchbus_agent::probe::{self, Probe, Server};
-use orchbus_agent::transcript::encode_cwd;
+use obp_agent::agent::{self, Agent, Kind};
+use obp_agent::classify::{classify, meta, shows_approve_menu, state_from_rank, State};
+use obp_agent::probe::{self, Probe, Server};
+use obp_agent::transcript::encode_cwd;
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
@@ -42,9 +42,9 @@ fn cache_path() -> String {
 fn cache_name(server: Option<&Server>) -> String {
     match server {
         Some(s) => {
-            format!("orchbus{}-{}.cache", encode_cwd(&s.socket), s.pid)
+            format!("obp{}-{}.cache", encode_cwd(&s.socket), s.pid)
         }
-        None => "orchbus.cache".into(),
+        None => "obp.cache".into(),
     }
 }
 
@@ -59,7 +59,7 @@ pub(crate) struct Row {
     pub(crate) agent: String,
     pub(crate) glyph: String,
     pub(crate) swin: String,
-    /// tmux window name — equals the spawn slug for orchbus-launched agents, so a
+    /// tmux window name — equals the spawn slug for obp-launched agents, so a
     /// driving session can map `scan --json` rows back to a `spawn`.
     pub(crate) name: String,
     /// The pane's working directory, home-relative (`~/cosmos-stih`). The grouping
@@ -112,7 +112,7 @@ impl Row {
     /// the pane, which matters once you have already chosen it.
     ///
     /// `name` is last, so it is the one column that runs free; it is also the
-    /// spawn slug on orchbus-launched agents, and it stays inside the fzf display
+    /// spawn slug on obp-launched agents, and it stays inside the fzf display
     /// field, so typing a slug filters the cockpit to that agent.
     fn list_line(&self, dir_w: usize, agent_w: usize, tail_w: usize, win_w: usize) -> String {
         format!(
@@ -198,10 +198,10 @@ pub(crate) enum Sort {
 }
 
 fn sort_path() -> String {
-    tmp_path("orchbus.cache.sort")
+    tmp_path("obp.cache.sort")
 }
 
-/// The persisted word for a mode — also what `orchbus sort` prints.
+/// The persisted word for a mode — also what `obp sort` prints.
 pub(crate) fn sort_label(mode: Sort) -> &'static str {
     match mode {
         Sort::Visited => "visited",
@@ -218,7 +218,7 @@ pub(crate) fn sort_mode() -> Sort {
     }
 }
 
-/// Cycle the persisted mode and report the new one (`orchbus sort --toggle`).
+/// Cycle the persisted mode and report the new one (`obp sort --toggle`).
 pub(crate) fn toggle_sort() -> Sort {
     let next = match sort_mode() {
         Sort::Visited => Sort::Rank,
@@ -425,7 +425,7 @@ fn list_panes() -> Result<String> {
 }
 
 /// The live pane id for a window named `name` running a known agent, or `None` if
-/// the window/pane is gone. Used to resolve a spawn slug (`orchbus status <slug>`,
+/// the window/pane is gone. Used to resolve a spawn slug (`obp status <slug>`,
 /// `revise`) back to its pane without guessing.
 pub(crate) fn pane_for_window(name: &str) -> Result<Option<String>> {
     let panes = tmux::query([
@@ -452,7 +452,7 @@ pub(crate) fn kind_of(pane: &str) -> Kind {
 }
 
 /// The live state of a spawned agent's window (by name), or `None` if it's gone.
-/// The `orchbus status <slug>` / `wait` core: resolve the window, capture its tail,
+/// The `obp status <slug>` / `wait` core: resolve the window, capture its tail,
 /// classify it — reusing the same signals the cockpit does.
 pub(crate) fn window_state(name: &str) -> Result<Option<(String, State)>> {
     let Some(pid) = pane_for_window(name)? else {
@@ -912,10 +912,10 @@ mod tests {
             cache_name(Some(&Server { socket: socket.into(), pid }))
         };
         let lab = name("/private/tmp/tmux-501/lab", 7);
-        assert_eq!(lab, "orchbus-private-tmp-tmux-501-lab-7.cache");
+        assert_eq!(lab, "obp-private-tmp-tmux-501-lab-7.cache");
         assert_ne!(lab, name("/private/tmp/tmux-501/default", 7));
         assert_ne!(lab, name("/private/tmp/tmux-501/lab", 8), "restarted");
-        assert_eq!(cache_name(None), "orchbus.cache");
+        assert_eq!(cache_name(None), "obp.cache");
     }
 
     #[test]

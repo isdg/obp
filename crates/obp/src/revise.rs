@@ -1,4 +1,4 @@
-//! `orchbus revise <slug>` — hand the latest review back to the implement agent so
+//! `obp revise <slug>` — hand the latest review back to the implement agent so
 //! it fixes the findings, continuing the SAME session.
 //!
 //! Primary path: the implement pane is still alive → type an instruction pointing
@@ -8,13 +8,13 @@
 
 use crate::{git, scan, state, tmux};
 use anyhow::{bail, Context, Result};
-use orchbus_agent::agent;
+use obp_agent::agent;
 
 pub fn run(slug: &str) -> Result<()> {
     let entry = state::get(slug)?;
     let review = git::orchbus_dir()?.join("reviews").join(format!("{slug}.md"));
     if !review.exists() {
-        bail!("no review for '{slug}' yet — run `orchbus review {slug}` first");
+        bail!("no review for '{slug}' yet — run `obp review {slug}` first");
     }
     let instruction = instruction(&review.to_string_lossy());
 
@@ -36,7 +36,7 @@ pub fn run(slug: &str) -> Result<()> {
                     prompt: Some(&instruction),
                     ..Default::default()
                 })
-                .with_context(|| format!("orchbus can't drive agent '{}' yet", entry.agent))?;
+                .with_context(|| format!("obp can't drive agent '{}' yet", entry.agent))?;
             let mut cmd: Vec<String> =
                 vec!["new-window".into(), "-c".into(), entry.worktree.clone(), "-n".into(), slug.into()];
             cmd.extend(argv);

@@ -1,4 +1,4 @@
-//! `orchbus node` against a real, private tmux server (skipped when tmux is absent).
+//! `obp node` against a real, private tmux server (skipped when tmux is absent).
 
 use serde_json::{json, Value};
 use std::io::Write;
@@ -20,14 +20,14 @@ impl Tmux {
     fn new() -> Option<Tmux> {
         Command::new("tmux").arg("-V").output().ok()?;
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
-        let dir = PathBuf::from("/tmp").join(format!("orchbus-t{}-{n}", std::process::id()));
+        let dir = PathBuf::from("/tmp").join(format!("obp-t{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).ok()?;
         let socket = dir.join("s");
         Some(Tmux { dir, socket })
     }
 
     fn node(&self, verb: &str, req: Value) -> (bool, Value) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_orchbus"))
+        let mut child = Command::new(env!("CARGO_BIN_EXE_obp"))
             .args(["node", verb])
             .env("ORCHBUS_TMUX_SOCKET", &self.socket)
             .env("XDG_STATE_HOME", &self.dir)

@@ -1,4 +1,4 @@
-//! `orchbus review <slug> [--plan]` — a fresh, headless, read-only agent that
+//! `obp review <slug> [--plan]` — a fresh, headless, read-only agent that
 //! checks the work against the plan.
 //!
 //! Default: diff review — feed the captured plan **and** the worktree diff to a
@@ -9,7 +9,7 @@
 
 use crate::{git, plan, state, tags};
 use anyhow::{Context, Result};
-use orchbus_agent::agent;
+use obp_agent::agent;
 use std::path::{Path, PathBuf};
 
 /// Review a slug. `plan_only` runs the pre-implement plan gate instead of the diff.
@@ -35,7 +35,7 @@ pub fn run(slug: &str, plan_only: bool) -> Result<()> {
             headless: true,
             ..Default::default()
         })
-        .with_context(|| format!("orchbus can't drive agent '{}' yet", tag.agent))?;
+        .with_context(|| format!("obp can't drive agent '{}' yet", tag.agent))?;
 
     let stdout = agent::run_capture(&argv, worktree, &input)?;
     let (result, session_id) = agent::parse_result(&stdout)?;

@@ -1,5 +1,5 @@
 {
-  description = "orchbus: a tmux cockpit for many Claude Code sessions";
+  description = "obp: a tmux cockpit for many Claude Code sessions";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 
@@ -8,17 +8,17 @@
       systems = [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
       forAll = f: nixpkgs.lib.genAttrs systems
         (system: f nixpkgs.legacyPackages.${system});
-      crate = builtins.fromTOML (builtins.readFile ./crates/orchbus/Cargo.toml);
+      crate = builtins.fromTOML (builtins.readFile ./crates/obp/Cargo.toml);
     in
     {
       packages = forAll (pkgs: {
         default = pkgs.rustPlatform.buildRustPackage {
-          pname = "orchbus";
+          pname = "obp";
           inherit (crate.package) version;
           src = ./.;
           cargoLock.lockFile = ./Cargo.lock;
-          cargoBuildFlags = [ "-p" "orchbus" ];
-          cargoTestFlags = [ "-p" "orchbus" ];
+          cargoBuildFlags = [ "-p" "obp" ];
+          cargoTestFlags = [ "-p" "obp" ];
         };
       });
 

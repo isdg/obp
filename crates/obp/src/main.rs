@@ -1,12 +1,12 @@
-//! orchbus — a tmux cockpit for triaging/approving Claude Code sessions across
+//! obp — a tmux cockpit for triaging/approving Claude Code sessions across
 //! all panes without tabbing between windows.
 //!
-//!   orchbus ui [--fresh]   fzf cockpit (prefix o popup / prefix O window body)
-//!   orchbus open           open/reuse the cockpit as a real window (prefix O)
-//!   orchbus scan [--cache] [PANE]
+//!   obp ui [--fresh]   fzf cockpit (prefix o popup / prefix O window body)
+//!   obp open           open/reuse the cockpit as a real window (prefix O)
+//!   obp scan [--cache] [PANE]
 //!                          emit the pane list (full / from-cache / splice one)
-//!   orchbus approve PANE <enter|1-9>   approve the menu, guarded (no-op if gone)
-//!   orchbus cancel PANE    send Escape to a pane
+//!   obp approve PANE <enter|1-9>   approve the menu, guarded (no-op if gone)
+//!   obp cancel PANE    send Escape to a pane
 //!
 //! The scan classifier and the approve guard share one PATTERN TABLE (classify).
 
@@ -31,10 +31,10 @@ mod tags;
 
 use anyhow::{bail, Context, Result};
 use clap::{Parser, Subcommand};
-use orchbus_agent::{classify, keys, probe};
+use obp_agent::{classify, keys, probe};
 
 #[derive(Parser)]
-#[command(name = "orchbus", about = "tmux cockpit for Claude Code sessions")]
+#[command(name = "obp", about = "tmux cockpit for Claude Code sessions")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -120,7 +120,7 @@ enum Cmd {
         /// Role profile: plan (default), implement, review, or a custom tag.
         #[arg(long, default_value = "plan")]
         tag: String,
-        /// Branch name (default: orchbus/<slug>).
+        /// Branch name (default: obp/<slug>).
         #[arg(long)]
         branch: Option<String>,
         /// Don't pass --dangerously-skip-permissions even though it's isolated.
@@ -130,19 +130,19 @@ enum Cmd {
     /// Run `claude` natively with your own flags, in an isolated worktree.
     ///
     /// Everything after `claude` is forwarded verbatim, so the whole Claude Code CLI
-    /// is available (`--model`, `--agent`, `--effort`, `-p`, …). orchbus adds only a
+    /// is available (`--model`, `--agent`, `--effort`, `-p`, …). obp adds only a
     /// pinned `--session-id` and `--dangerously-skip-permissions`, and drops either
-    /// one if your args already cover it. Put orchbus's own flags first, then `--`:
+    /// one if your args already cover it. Put obp's own flags first, then `--`:
     ///
-    ///   orchbus claude --slug retry -- --model opus "add retry to the http client"
+    ///   obp claude --slug retry -- --model opus "add retry to the http client"
     ///
-    /// Aliased to `c`, the verb you'll actually type: `orchbus c -p "…"`.
+    /// Aliased to `c`, the verb you'll actually type: `obp c -p "…"`.
     #[command(alias = "c", trailing_var_arg = true)]
     Claude {
         /// Name for the spawn (default: from the trailing prompt, else `claude`).
         #[arg(long)]
         slug: Option<String>,
-        /// Branch name (default: orchbus/<slug>).
+        /// Branch name (default: obp/<slug>).
         #[arg(long)]
         branch: Option<String>,
         /// Don't inject --dangerously-skip-permissions even though it's isolated.
@@ -167,7 +167,7 @@ enum Cmd {
     },
     /// Capture a spawned agent's plan to .orchbus/plans/<slug>.md.
     Capture {
-        /// The spawn slug (see `orchbus list` / state.json).
+        /// The spawn slug (see `obp list` / state.json).
         slug: String,
     },
     /// Review a spawned agent's diff (or plan) with a fresh headless agent.
@@ -183,7 +183,7 @@ enum Cmd {
         /// The spawn slug.
         slug: String,
     },
-    /// Helper for orchbus-node: one JSON request on stdin, one JSON reply on stdout.
+    /// Helper for obp-node: one JSON request on stdin, one JSON reply on stdout.
     #[command(hide = true)]
     Node {
         #[command(subcommand)]
@@ -308,12 +308,12 @@ fn main() -> Result<std::process::ExitCode> {
         Cmd::Spawn { prompt, tag, branch, no_skip } => {
             tmux::require_inside()?;
             let slug = spawn::run(&prompt, &tag, branch.as_deref(), no_skip)?;
-            println!("spawned '{slug}' (tag {tag}) — jump with: orchbus approve {slug} … / list");
+            println!("spawned '{slug}' (tag {tag}) — jump with: obp approve {slug} … / list");
         }
         Cmd::Claude { slug, branch, no_skip, args } => {
             tmux::require_inside()?;
             let slug = passthru::run(&args, slug.as_deref(), branch.as_deref(), no_skip)?;
-            println!("spawned '{slug}' (claude passthrough) — jump with: orchbus list / wait {slug}");
+            println!("spawned '{slug}' (claude passthrough) — jump with: obp list / wait {slug}");
         }
         Cmd::Wait { slug, target, timeout } => {
             tmux::require_server()?;
@@ -365,7 +365,7 @@ fn confirm(action: &str, n: usize, yes: bool) -> Result<bool> {
 }
 
 /// Re-capture PANE and send the key ONLY if the approve menu is still
-/// showing — closing the race between orchbus's periodic scan and the keypress,
+/// showing — closing the race between obp's periodic scan and the keypress,
 /// so a stray key never lands on an idle/running/interrupted pane.
 fn approve(pane: &str, key: &str) -> Result<()> {
     let text = tmux::query(["capture-pane", "-p", "-t", pane]).unwrap_or_default();
@@ -397,28 +397,28 @@ mod tests {
         }
     }
 
-    /// `--` separates orchbus's flags from claude's — the documented spelling.
+    /// `--` separates obp's flags from claude's — the documented spelling.
     #[test]
     fn passthrough_after_double_dash_keeps_claude_flags_intact() {
         let (slug, no_skip, args) =
-            claude_cmd(&["orchbus", "claude", "--slug", "retry", "--", "--model", "opus", "-p", "go"]);
+            claude_cmd(&["obp", "claude", "--slug", "retry", "--", "--model", "opus", "-p", "go"]);
         assert_eq!(slug.as_deref(), Some("retry"));
         assert!(!no_skip);
         assert_eq!(args, ["--model", "opus", "-p", "go"]);
     }
 
-    /// …and it also works without `--`, since claude's flags aren't orchbus's.
+    /// …and it also works without `--`, since claude's flags aren't obp's.
     #[test]
     fn passthrough_without_double_dash_also_collects_flags() {
-        let (slug, _, args) = claude_cmd(&["orchbus", "claude", "--model", "opus", "-p", "go"]);
+        let (slug, _, args) = claude_cmd(&["obp", "claude", "--model", "opus", "-p", "go"]);
         assert_eq!(slug, None);
         assert_eq!(args, ["--model", "opus", "-p", "go"]);
     }
 
-    /// A bare `orchbus claude` is valid: a tracked, isolated interactive session.
+    /// A bare `obp claude` is valid: a tracked, isolated interactive session.
     #[test]
     fn passthrough_accepts_no_args() {
-        let (slug, no_skip, args) = claude_cmd(&["orchbus", "claude"]);
+        let (slug, no_skip, args) = claude_cmd(&["obp", "claude"]);
         assert_eq!(slug, None);
         assert!(!no_skip);
         assert!(args.is_empty());
@@ -428,16 +428,16 @@ mod tests {
     /// (clap matches aliases exactly, so it can't be confused with cancel/capture.)
     #[test]
     fn c_is_an_alias_for_claude() {
-        let (slug, _, args) = claude_cmd(&["orchbus", "c", "-p", "go"]);
+        let (slug, _, args) = claude_cmd(&["obp", "c", "-p", "go"]);
         assert_eq!(slug, None);
         assert_eq!(args, ["-p", "go"]);
-        assert!(Cli::try_parse_from(["orchbus", "c"]).is_ok());
+        assert!(Cli::try_parse_from(["obp", "c"]).is_ok());
     }
 
-    /// orchbus's own flags bind to orchbus, not to the passthrough.
+    /// obp's own flags bind to obp, not to the passthrough.
     #[test]
-    fn orchbus_flags_are_not_forwarded() {
-        let (_, no_skip, args) = claude_cmd(&["orchbus", "claude", "--no-skip", "--", "-p", "go"]);
+    fn obp_flags_are_not_forwarded() {
+        let (_, no_skip, args) = claude_cmd(&["obp", "claude", "--no-skip", "--", "-p", "go"]);
         assert!(no_skip);
         assert_eq!(args, ["-p", "go"]);
     }

@@ -2,11 +2,11 @@
 //! the implementation against it (the "Spec" axis).
 //!
 //! The plan is read from the agent's session transcript (see
-//! `orchbus_agent::transcript`) and written to `.orchbus/plans/<slug>.md`.
+//! `obp_agent::transcript`) and written to `.orchbus/plans/<slug>.md`.
 
 use crate::{git, state};
 use anyhow::{Context, Result};
-use orchbus_agent::transcript::{extract_plan, transcript_path};
+use obp_agent::transcript::{extract_plan, transcript_path};
 use std::path::PathBuf;
 
 /// Path of the captured plan artifact for a slug.

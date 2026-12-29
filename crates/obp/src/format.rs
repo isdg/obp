@@ -1,13 +1,13 @@
 //! Human- and machine-readable renderings of the scanned pane list.
 //!
 //! The fzf cockpit consumes the raw TSV from `scan::dispatch`; these formatters
-//! are for driving orchbus straight from a shell: `list` (an aligned, optionally
+//! are for driving obp straight from a shell: `list` (an aligned, optionally
 //! colored table), `status` (a one-line state tally), and `--json` (both, as
 //! structured data). All are pure `&[Row] -> String` so they unit-test cleanly.
 
 use crate::scan::Row;
-use orchbus_agent::classify::{self, State};
-use orchbus_agent::probe::Server;
+use obp_agent::classify::{self, State};
+use obp_agent::probe::Server;
 use serde::Serialize;
 use std::io::IsTerminal;
 
@@ -107,7 +107,7 @@ struct RowView<'a> {
     window: &'a str,
     /// Home-relative working directory — the grouping key of the directory view.
     dir: &'a str,
-    /// tmux window name — the spawn slug for orchbus-launched agents, so a driving
+    /// tmux window name — the spawn slug for obp-launched agents, so a driving
     /// session can match a `scan --json` row back to its `spawn`.
     name: &'a str,
     topic: &'a str,
