@@ -1,11 +1,11 @@
 {
-  "name": "orchbus",
+  "name": "obp",
   "owner": { "name": "isdg" },
   "plugins": [
     {
-      "name": "orchbus-probe",
+      "name": "obp-probe",
       "source": "./plugin",
-      "description": "Report each Claude Code session's state to orchbus"
+      "description": "Report each Claude Code session's state to obp"
     }
   ]
 }

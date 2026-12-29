@@ -115,7 +115,7 @@ async function write($: EngineInterface, p: Probe) {
 function publish($: EngineInterface, p: Probe) {
   p.writes = p.writes
     .then(() => write($, p))
-    .catch(err => $.ui.log(`orchbus-probe: ${err}`, { to: 'debug' }))
+    .catch(err => $.ui.log(`obp-probe: ${err}`, { to: 'debug' }))
   return p.writes
 }
 

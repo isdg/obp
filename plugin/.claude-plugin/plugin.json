@@ -1,5 +1,5 @@
 {
-  "name": "orchbus-probe",
+  "name": "obp-probe",
   "version": "0.1.2",
   "description": "Report each Claude Code session's state to obp, per tmux pane"
 }

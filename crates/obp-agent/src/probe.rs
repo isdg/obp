@@ -1,4 +1,4 @@
-//! The state the `orchbus-probe` Claude Code plugin reports from inside a
+//! The state the `obp-probe` Claude Code plugin reports from inside a
 //! session, one file per tmux pane (contract v0 §5). It outranks the screen;
 //! a pane without a usable file is read from the screen alone.
 

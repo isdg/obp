@@ -98,7 +98,7 @@ process exits disappears from `list-panes`; the node reports that pod as termina
 
 ## 5. Probe
 
-The screen is a fallback. The authority is the probe: the `orchbus-probe`
+The screen is a fallback. The authority is the probe: the `obp-probe`
 Claude Code plugin, enabled for every session, writes the agent's state from
 inside the agent to one file per tmux pane.
 
