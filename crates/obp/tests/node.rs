@@ -29,7 +29,7 @@ impl Tmux {
     fn node(&self, verb: &str, req: Value) -> (bool, Value) {
         let mut child = Command::new(env!("CARGO_BIN_EXE_obp"))
             .args(["node", verb])
-            .env("ORCHBUS_TMUX_SOCKET", &self.socket)
+            .env("OBP_TMUX_SOCKET", &self.socket)
             .env("XDG_STATE_HOME", &self.dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -53,7 +53,7 @@ impl Drop for Tmux {
 fn agent(uid: &str, script: &str) -> Value {
     json!({
         "uid": uid, "session": "demo", "name": format!("agent-{uid}"), "cwd": "/",
-        "argv": ["sh", "-c", script], "env": {"ORCHBUS_POD_UID": uid}
+        "argv": ["sh", "-c", script], "env": {"OBP_POD_UID": uid}
     })
 }
 
@@ -64,7 +64,7 @@ fn pod_lifecycle_verbs_drive_a_real_tmux_server() {
     assert_eq!(t.node("version", json!({})), (true, json!({"contract": "v0"})));
     assert_eq!(t.node("list-panes", json!({})), (true, json!([])), "no server yet is an empty list");
 
-    let menu = r#"printf 'Bash(rm -rf build)\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n'; echo "uid=$ORCHBUS_POD_UID"; sleep 30"#;
+    let menu = r#"printf 'Bash(rm -rf build)\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n'; echo "uid=$OBP_POD_UID"; sleep 30"#;
     let (ok, r) = t.node("spawn", agent("u1", menu));
     assert!(ok, "{r}");
     let pane = r["pane"].as_str().unwrap().to_string();
@@ -156,7 +156,7 @@ impl Tmux {
         let pid = if pid == 0 { live.parse().unwrap() } else { pid };
         let sock: String =
             socket.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-        let dir = self.dir.join("orchbus/panes").join(sock);
+        let dir = self.dir.join("obp/panes").join(sock);
         std::fs::create_dir_all(&dir).unwrap();
         let record = json!({"v": 1, "state": state, "question": "Bash: git push",
             "tool": "Bash", "tool_use_id": "t1", "server_pid": pid, "pane": pane});

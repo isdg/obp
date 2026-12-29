@@ -57,14 +57,14 @@ impl Server {
     }
 }
 
-/// `${XDG_STATE_HOME:-~/.local/state}/orchbus/panes`.
+/// `${XDG_STATE_HOME:-~/.local/state}/obp/panes`.
 pub fn root() -> Option<PathBuf> {
     let var = |k| std::env::var_os(k).filter(|v| !v.is_empty());
     let base = match var("XDG_STATE_HOME") {
         Some(dir) => PathBuf::from(dir),
         None => PathBuf::from(var("HOME")?).join(".local/state"),
     };
-    Some(base.join("orchbus").join("panes"))
+    Some(base.join("obp").join("panes"))
 }
 
 pub fn path(root: &Path, server: &Server, pane: &str) -> PathBuf {

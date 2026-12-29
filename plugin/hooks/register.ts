@@ -76,10 +76,10 @@ async function locate($: EngineInterface): Promise<Pane | undefined> {
   }
   const sock = tmux.slice(0, -2).join(',').replace(/[^A-Za-z0-9]/g, '-')
   return {
-    path: `${base}/orchbus/panes/${sock}/${pane.replace(/^%/, '')}.json`,
+    path: `${base}/obp/panes/${sock}/${pane.replace(/^%/, '')}.json`,
     pane,
     serverPid,
-    podUid: await $.env.get('ORCHBUS_POD_UID'),
+    podUid: await $.env.get('OBP_POD_UID'),
   }
 }
 

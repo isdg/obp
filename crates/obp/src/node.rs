@@ -2,7 +2,7 @@
 //! (contract v0 §4). Each verb reads one JSON object on stdin and writes one JSON
 //! value on stdout; failures exit 1 with `{"error": "..."}`.
 //!
-//! Panes are found by the `@orchbus_uid` pane option, never by window name.
+//! Panes are found by the `@obp_uid` pane option, never by window name.
 
 use crate::scan;
 use anyhow::{bail, Context, Result};
@@ -16,9 +16,9 @@ use std::io::Read;
 use std::process::{Command, ExitCode};
 
 pub const CONTRACT: &str = "v0";
-const UID_OPTION: &str = "@orchbus_uid";
+const UID_OPTION: &str = "@obp_uid";
 /// Exact tmux socket to use instead of the default server; passed as `-S`, which has no fallback.
-const SOCKET_ENV: &str = "ORCHBUS_TMUX_SOCKET";
+const SOCKET_ENV: &str = "OBP_TMUX_SOCKET";
 
 fn tmux_command() -> Command {
     let mut c = Command::new("tmux");
@@ -305,7 +305,7 @@ mod tests {
     fn req() -> SpawnReq {
         serde_json::from_str(
             r#"{"uid":"u1","session":"demo","name":"agent-a","cwd":"/w","argv":["claude","-p","go"],
-                "env":{"ORCHBUS_POD_UID":"u1"},"futureField":true}"#,
+                "env":{"OBP_POD_UID":"u1"},"futureField":true}"#,
         )
         .unwrap()
     }
@@ -314,7 +314,7 @@ mod tests {
     fn spawn_request_tolerates_unknown_fields_and_defaults_env() {
         let r: SpawnReq = serde_json::from_str(r#"{"uid":"u","session":"s","name":"n","cwd":"/","argv":["x"]}"#).unwrap();
         assert!(r.env.is_empty());
-        assert_eq!(req().env["ORCHBUS_POD_UID"], "u1");
+        assert_eq!(req().env["OBP_POD_UID"], "u1");
     }
 
     #[test]
@@ -323,7 +323,7 @@ mod tests {
         assert_eq!(
             a,
             ["new-window", "-d", "-t", "=demo:", "-n", "agent-a", "-c", "/w", "-P", "-F", "#{pane_id}",
-             "-e", "ORCHBUS_POD_UID=u1", "--", "claude", "-p", "go"]
+             "-e", "OBP_POD_UID=u1", "--", "claude", "-p", "go"]
         );
     }
 
@@ -335,7 +335,7 @@ mod tests {
     }
 
     #[test]
-    fn list_panes_keeps_only_orchbus_panes() {
+    fn list_panes_keeps_only_obp_panes() {
         let listing = "%1\tu1\t42\tclaude\n%2\t\t43\tzsh\n%3\tu3\tx\tcodex\nbroken";
         let panes = parse_panes(listing);
         assert_eq!(panes.len(), 2);

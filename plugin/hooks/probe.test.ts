@@ -7,7 +7,7 @@ const TMUX = {
   TMUX_PANE: '%7',
   HOME: '/home/u',
 }
-const PATH = '/home/u/.local/state/orchbus/panes/-tmp-tmux-501-default/7.json'
+const PATH = '/home/u/.local/state/obp/panes/-tmp-tmux-501-default/7.json'
 
 type Record = { [field: string]: unknown }
 
@@ -64,12 +64,12 @@ test('XDG_STATE_HOME and the pod uid are honoured', async ($, on) => {
   const w = world(on, {
     ...TMUX,
     XDG_STATE_HOME: '/state',
-    ORCHBUS_POD_UID: 'pod-1',
+    OBP_POD_UID: 'pod-1',
   })
   await start($)
 
   expect(w.writes[0]?.path).toBe(
-    '/state/orchbus/panes/-tmp-tmux-501-default/7.json',
+    '/state/obp/panes/-tmp-tmux-501-default/7.json',
   )
   expect(w.last()?.pod_uid).toBe('pod-1')
 })
