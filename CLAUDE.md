@@ -56,7 +56,7 @@ Notes:
 ## Working on obp itself
 
 - Rust; `cargo test` and `cargo build` must stay green with **no warnings**.
-- All TUI-reading regexes live in `crates/obp/src/classify.rs` (the PATTERN TABLE) — the
+- All TUI-reading regexes live in `crates/obp-agent/src/classify.rs` (the PATTERN TABLE) — the
   scanner and the approve guard share them; fix classification there.
 - `plugin/` is the `obp-probe` Claude Code plugin (contract §5); keep
   `claude plugin validate plugin` and `claude plugin test plugin` green.

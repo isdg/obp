@@ -84,7 +84,7 @@ were just working in sits at the top of its tier rather than wherever its pane
 id puts it. Ties (panes sharing a window, windows never visited) fall to the
 latest state change, then pane_id, so the list is deterministic across the ~1s
 auto-refresh. The ranking lives in one place — the meta function in
-crates/obp/src/classify.rs (Approve => 1 … Unknown => 6); edit those
+crates/obp-agent/src/classify.rs (Approve => 1 … Unknown => 6); edit those
 numbers to reorder.
 
 Because the list is state-sorted, approving a [!] makes it change state and
@@ -152,7 +152,7 @@ SAFETY
     and your keypress never catches a stray keystroke, and
     rating/interrupted/idle/running panes (no ❯ N. menu) are no-ops. It
     shares the exact menu pattern with the scanner (both use
-    crates/obp/src/classify.rs), so the guard can't drift.
+    crates/obp-agent/src/classify.rs), so the guard can't drift.
   - Approve just accepts the highlighted default "Yes"; cancel is a separate
     key.
   - Every tmux command targets a unique pane_id — no session/window guessing.
@@ -308,16 +308,16 @@ Fix them there. The most robust signals are structural (the ❯ N. menu, the
 FILES
 -------------------------------------------------------------------------------
 
-    obp.tmux                    entry; resolves and builds the binary.
-                                Binds nothing.
-    crates/obp/src/main.rs      CLI: scan / approve / cancel / ui / open
-    crates/obp/src/classify.rs  the PATTERN TABLE + classify / meta
-                                (shared)
-    crates/obp/src/scan.rs      enumerates agent panes, classifies each,
-                                emits + caches the rows
-    crates/obp/src/ui.rs        the fzf cockpit (binds + auto-refresh
-                                loop) and window opener
-    crates/obp/src/tmux.rs      tmux + fzf helpers
+    obp.tmux                          entry; resolves and builds the binary.
+                                      Binds nothing.
+    crates/obp/src/main.rs            CLI: scan / approve / cancel / ui / open
+    crates/obp-agent/src/classify.rs  the PATTERN TABLE + classify / meta
+                                      (shared)
+    crates/obp/src/scan.rs            enumerates agent panes, classifies each,
+                                      emits + caches the rows
+    crates/obp/src/ui.rs              the fzf cockpit (binds + auto-refresh
+                                      loop) and window opener
+    crates/obp/src/tmux.rs            tmux + fzf helpers
 
 -------------------------------------------------------------------------------
 POSSIBLE ENHANCEMENTS
