@@ -5,7 +5,8 @@
 //! decide the permission mode, the role prompt, headless-vs-pane. This verb is the
 //! escape hatch for when you want to drive `claude` yourself — `--model`, `--agent`,
 //! `--effort`, `-p`, anything — and still get the worktree, the tracked slug, and a
-//! window the cockpit can see (so `list`/`status`/`wait`/`review`/`fork` keep working).
+//! window the agent plane can see (so `list`/`status`/`wait`/`review`/`fork`
+//! keep working).
 //!
 //! Everything after the verb is forwarded verbatim. obp injects only two things,
 //! and only when the caller hasn't spoken for them:

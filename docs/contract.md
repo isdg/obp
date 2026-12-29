@@ -151,7 +151,7 @@ not know.
 |---|---|
 | `pane` | the pane id, `%12` |
 | `state` | `approve`, `input`, `running`, `idle`, `rating` or `unknown` |
-| `glyph` | the state's mark in the cockpit, `[!]` |
+| `glyph` | the state's mark in the agent plane, `[!]` |
 | `agent` | the runtime's tag: `CC`, `CX`, `FX`, ... |
 | `window`, `name` | `session:index`, and the tmux window's name |
 | `dir` | working directory, `~` for the home directory |

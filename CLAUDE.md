@@ -1,6 +1,6 @@
 # obp — instructions for Claude Code
 
-This repo builds **obp** (orchestrator bus plane), a tmux cockpit for
+This repo builds **obp** (orchestrator bus plane), a tmux agent plane for
 driving many Claude Code sessions. It also lets *you* orchestrate sub-work
 **visibly**.
 
@@ -11,7 +11,7 @@ change, implement an isolated piece, review a diff), and the user wants to
 **watch or approve** that work, drive it through `obp` instead of the native
 `Agent`/`Task` tools. The difference is visibility: native subagents run
 off-screen, but every `obp spawn` opens a **real tmux window** the user can
-see in the cockpit (`prefix o`), read live, and approve prompts in.
+see in the agent plane (`prefix o`), read live, and approve prompts in.
 
 Use the native `Agent`/`Explore` tools as usual for your own read-only research
 and quick fan-out searches — those don't need to be watched. Reserve the obp

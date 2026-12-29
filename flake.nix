@@ -1,5 +1,5 @@
 {
-  description = "obp: a tmux cockpit for many Claude Code sessions";
+  description = "obp: a tmux agent plane for many Claude Code sessions";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
 

@@ -1,8 +1,8 @@
-//! obp — a tmux cockpit for triaging/approving Claude Code sessions across
+//! obp — a tmux agent plane for triaging/approving Claude Code sessions across
 //! all panes without tabbing between windows.
 //!
-//!   obp ui [--fresh]   fzf cockpit (prefix o popup / prefix O window body)
-//!   obp open           open/reuse the cockpit as a real window (prefix O)
+//!   obp ui [--fresh]   fzf agent plane (prefix o popup / prefix O window body)
+//!   obp open           open/reuse the agent plane as a real window (prefix O)
 //!   obp scan [--cache] [PANE]
 //!                          emit the pane list (full / from-cache / splice one)
 //!   obp approve PANE <enter|1-9>   approve the menu, guarded (no-op if gone)
@@ -34,7 +34,7 @@ use clap::{Parser, Subcommand};
 use obp_agent::{classify, keys, probe};
 
 #[derive(Parser)]
-#[command(name = "obp", about = "tmux cockpit for Claude Code sessions")]
+#[command(name = "obp", about = "tmux agent plane for Claude Code sessions")]
 struct Cli {
     #[command(subcommand)]
     cmd: Cmd,
@@ -53,10 +53,10 @@ enum Cmd {
         /// Rescan only this pane and splice it into the cached list.
         pane: Option<String>,
     },
-    /// Print the cockpit's header line (mode + keys) — fzf re-runs this through
-    /// transform-header after ctrl-g so the label tracks the mode.
+    /// Print the agent plane's header line (mode + keys) — fzf re-runs this
+    /// through transform-header after ctrl-g so the label tracks the mode.
     Header,
-    /// Show or cycle the cockpit's row order: attention rank with the last
+    /// Show or cycle the agent plane's row order: attention rank with the last
     /// visited window first in each tier (default), attention rank with the
     /// latest state change first, or grouped by directory with the current one
     /// first. The choice persists, so the ~1s auto-refresh keeps the view.
@@ -105,13 +105,13 @@ enum Cmd {
         #[arg(short = 'y', long)]
         yes: bool,
     },
-    /// Run the fzf cockpit.
+    /// Run the fzf agent plane.
     Ui {
         /// Full scan on init (the persistent window) vs cached (the popup).
         #[arg(long)]
         fresh: bool,
     },
-    /// Open the cockpit as a reusable tmux window.
+    /// Open the agent plane as a reusable tmux window.
     Open,
     /// Spawn a tagged agent in an isolated git worktree.
     Spawn {

@@ -1,9 +1,10 @@
 //! Human- and machine-readable renderings of the scanned pane list.
 //!
-//! The fzf cockpit consumes the raw TSV from `scan::dispatch`; these formatters
-//! are for driving obp straight from a shell: `list` (an aligned, optionally
-//! colored table), `status` (a one-line state tally), and `--json` (both, as
-//! structured data). All are pure `&[Row] -> String` so they unit-test cleanly.
+//! The fzf agent plane consumes the raw TSV from `scan::dispatch`; these
+//! formatters are for driving obp straight from a shell: `list` (an aligned,
+//! optionally colored table), `status` (a one-line state tally), and `--json`
+//! (both, as structured data). All are pure `&[Row] -> String` so they
+//! unit-test cleanly.
 
 use crate::scan::Row;
 use obp_agent::classify::{self, State};
@@ -21,7 +22,7 @@ const ORDER: [State; 6] = [
     State::Unknown,
 ];
 
-/// SGR color for a state's glyph (mirrors the cockpit's attention ranking):
+/// SGR color for a state's glyph (mirrors the agent plane's attention ranking):
 /// approve red, input magenta, running yellow, idle green, rating blue, unknown dim.
 fn color(state: State) -> &'static str {
     match state {
@@ -34,7 +35,7 @@ fn color(state: State) -> &'static str {
     }
 }
 
-/// The cockpit's table in a shell: `glyph  dir  agent  topic [· question]
+/// The agent plane's table in a shell: `glyph  dir  agent  topic [· question]
 /// session:win  window`. Same column order as the fzf list, so the two views read
 /// alike — what the work is first, the tmux coordinates after. Every column but
 /// the window name is padded; the glyph is colored when stdout is a terminal.

@@ -1,4 +1,4 @@
-//! Emit one row per agent pane for the cockpit, and keep a cache so
+//! Emit one row per agent pane for the agent plane, and keep a cache so
 //! a single-pane rescan (after approve/cancel) updates instantly without
 //! re-scanning every pane.
 //!
@@ -113,7 +113,7 @@ impl Row {
     ///
     /// `name` is last, so it is the one column that runs free; it is also the
     /// spawn slug on obp-launched agents, and it stays inside the fzf display
-    /// field, so typing a slug filters the cockpit to that agent.
+    /// field, so typing a slug filters the agent plane to that agent.
     fn list_line(&self, dir_w: usize, agent_w: usize, tail_w: usize, win_w: usize) -> String {
         format!(
             "{}\t{}  {:dir_w$}  {:agent_w$}  {:tail_w$}  {:win_w$}  {}",
@@ -182,9 +182,10 @@ fn home_relative(path: &str) -> String {
     home_relative_in(path, &std::env::var("HOME").unwrap_or_default())
 }
 
-/// Which order the cockpit is showing. Persisted in a file rather than held by
-/// fzf, because the ~1s auto-reload re-runs `scan` as a fresh process — the mode
-/// has to outlive the command that renders it or every refresh would snap back.
+/// Which order the agent plane is showing. Persisted in a file rather than held
+/// by fzf, because the ~1s auto-reload re-runs `scan` as a fresh process — the
+/// mode has to outlive the command that renders it or every refresh would snap
+/// back.
 #[derive(Clone, Copy, PartialEq)]
 pub(crate) enum Sort {
     /// Rank, then the most recently visited window inside it — where you were
@@ -453,7 +454,7 @@ pub(crate) fn kind_of(pane: &str) -> Kind {
 
 /// The live state of a spawned agent's window (by name), or `None` if it's gone.
 /// The `obp status <slug>` / `wait` core: resolve the window, capture its tail,
-/// classify it — reusing the same signals the cockpit does.
+/// classify it — reusing the same signals the agent plane does.
 pub(crate) fn window_state(name: &str) -> Result<Option<(String, State)>> {
     let Some(pid) = pane_for_window(name)? else {
         return Ok(None);
@@ -521,16 +522,17 @@ fn splice(pid: &str) -> Result<Vec<Row>> {
     Ok(finalize(rows))
 }
 
-/// The directory the cockpit was opened from, home-relative — the group that
-/// leads in `Sort::Dir`. Empty when it can't be resolved, which simply means no
-/// group is privileged.
+/// The directory the agent plane was opened from, home-relative — the group
+/// that leads in `Sort::Dir`. Empty when it can't be resolved, which simply
+/// means no group is privileged.
 fn here() -> String {
     std::env::current_dir()
         .map(|p| home_relative(&p.to_string_lossy()))
         .unwrap_or_default()
 }
 
-/// The tmux session the cockpit was opened from — the second ring of "near me".
+/// The tmux session the agent plane was opened from — the second ring of "near
+/// me".
 fn here_session() -> String {
     tmux::query(["display-message", "-p", "#{session_name}"])
         .map(|s| s.trim().to_string())

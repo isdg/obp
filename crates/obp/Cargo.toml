@@ -2,7 +2,7 @@
 name = "obp"
 version = "0.1.0"
 edition = "2021"
-description = "tmux cockpit for triaging/approving Claude Code sessions across panes"
+description = "tmux agent plane for triaging and approving Claude Code sessions"
 
 [[bin]]
 name = "obp"

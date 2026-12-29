@@ -136,8 +136,9 @@ fn classify_claude(text: &str) -> State {
     }
 }
 
-/// `(rank, glyph)` for a state. Rank orders the cockpit list by how much it wants
-/// your attention (1 = top). Glyphs are fixed 3-wide so the column aligns.
+/// `(rank, glyph)` for a state. Rank orders the agent plane list by how much it
+/// wants your attention (1 = top). Glyphs are fixed 3-wide so the column
+/// aligns.
 pub fn meta(state: State) -> (u8, &'static str) {
     match state {
         State::Approve => (1, "[!]"), // act now

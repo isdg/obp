@@ -1,4 +1,5 @@
-//! The fzf cockpit (`prefix o` popup / `prefix O` window) and the window opener.
+//! The fzf agent plane (`prefix o` popup / `prefix O` window) and the window
+//! opener.
 //!
 //! fzf drives everything through `--bind`s that call back into this same binary
 //! (resolved via current_exe): approve/cancel/refresh act on the highlighted
@@ -30,8 +31,9 @@ pub fn header() -> String {
     )
 }
 
-/// Run the cockpit. `fresh` (the `prefix O` window) scans on init so its opening
-/// view is guaranteed current; otherwise (the popup) paint instantly from cache.
+/// Run the agent plane. `fresh` (the `prefix O` window) scans on init so its
+/// opening view is guaranteed current; otherwise (the popup) paint instantly
+/// from cache.
 pub fn run(fresh: bool) -> Result<()> {
     let exe = exe()?;
     let init = scan::dispatch(!fresh, None)?; // fresh -> full scan; else -> cache
@@ -104,14 +106,15 @@ pub fn run(fresh: bool) -> Result<()> {
         "--bind=enter:execute-silent(tmux switch-client -t {1}; tmux select-window -t {1}; tmux select-pane -t {1})+abort".into(),
         // The shared opts file binds M-j to jump mode and chains `jump` to accept.
         // accept means nothing here — enter runs its own execute-silent and stdout
-        // is ignored — so it would close the cockpit doing nothing. Land, then act.
+        // is ignored — so it would close the agent plane doing nothing. Land,
+        // then act.
         "--bind=jump:ignore".into(),
     ];
 
     tmux::fzf_interactive(&args, init)
 }
 
-/// Open the cockpit as a real tmux window, reusing an existing `obp` window
+/// Open the agent plane as a real tmux window, reusing an existing `obp` window
 /// (in any session) instead of spawning a duplicate.
 pub fn open() -> Result<()> {
     let existing = tmux::query([

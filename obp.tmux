@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # obp — tmux plugin entry point.
 #
-# A cockpit listing every Claude Code session across all panes so you can triage
-# and approve their prompts without tabbing between windows, served by the
-# `obp` Rust binary (see crates/obp/src/).
+# An agent plane listing every Claude Code session across all panes so you can
+# triage and approve their prompts without tabbing between windows, served by
+# the `obp` Rust binary (see crates/obp/src/).
 #
 # This entry point binds no keys. It resolves and self-heals the binary and
 # leaves the key map to your own tmux.conf, so one file owns every binding and a

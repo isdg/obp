@@ -1,8 +1,9 @@
 //! Registry of the terminal agents obp can observe and drive.
 //!
 //! `pane_current_command` tells us which agent runs in a pane; the registry maps
-//! that to a short display tag (shown as a column in the cockpit) and — for agents
-//! obp can *launch* — to a command-line builder used by `spawn`/`revise`/`fork`.
+//! that to a short display tag (shown as a column in the agent plane) and — for
+//! agents obp can *launch* — to a command-line builder used by
+//! `spawn`/`revise`/`fork`.
 //!
 //! Only Claude Code can be launched. `codex` and `fx` are read and approved from
 //! their own screens (`classify`), `opencode` is only detected; none of the three
@@ -51,7 +52,7 @@ pub enum Kind {
 }
 
 pub struct Agent {
-    /// Short display tag (cockpit column).
+    /// Short display tag (agent plane column).
     pub tag: &'static str,
     /// The `pane_current_command` this agent runs as.
     pub command: &'static str,

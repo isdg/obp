@@ -1,7 +1,7 @@
 OBP
 ===
 
-obp, the orchestrator bus plane: a tmux cockpit for driving many Claude
+obp, the orchestrator bus plane: a tmux agent plane for driving many Claude
 Code sessions at once, and Codex and fx ones beside them: seen and approved,
 not spawned. When you run a dozen sessions across tmux panes, the bottleneck
 is you tabbing around to find which agent is blocked. obp scans every pane,
@@ -43,14 +43,14 @@ run line and adjust to taste:
       tmux bind-key o display-popup -E -w 100% -h 100% "$OBP ui"; \
       tmux bind-key O run-shell "$OBP open"'
 
-That opens the cockpit with prefix o (ephemeral popup) or prefix O (a real,
+That opens the agent plane with prefix o (ephemeral popup) or prefix O (a real,
 reused tmux window) — the keys this README assumes throughout.
 
 -------------------------------------------------------------------------------
 USE
 -------------------------------------------------------------------------------
 
-prefix + o opens the cockpit popup. One row per Claude Code pane:
+prefix + o opens the agent plane popup. One row per Claude Code pane:
 
     [!]  ~/cosmos-stih    stih:1    scribe.yaml refactor  Do you want to make this edit?
     [?]  ~/plc            plc:1     plc daily wrapper     Interrupted · What instead?
@@ -107,9 +107,9 @@ ctrl-g cycles visited (the order above) → rank → dir. rank is the same tiers
 with the latest state change first inside each, the pure triage order: a pane
 that just started asking leads its tier even if you have not been there in
 hours. dir groups rows by working directory, with the directory you opened
-the cockpit from first, and the same importance ranking inside each group. It
-is the claude agents layout — useful when you are looking for a known session
-rather than triaging whatever is loudest.
+the agent plane from first, and the same importance ranking inside each group.
+It is the claude agents layout — useful when you are looking for a known
+session rather than triaging whatever is loudest.
 
 The cost is real and worth stating: grouping by directory buries an [!]
 inside its group, so the loudest pane is no longer guaranteed to be on top.
@@ -164,8 +164,8 @@ DRIVING THE LOOP: SPAWN, REVIEW, FORK
 Beyond triage, obp can launch agents and run them through a
 plan → implement → review → revise loop. Each spawned agent runs in its own
 git worktree on a fresh branch and its own tmux window — so the work is
-isolated on disk and visible in the cockpit at the same time. Every spawn is
-recorded under a short slug in .obp/state.json, and the later verbs find
+isolated on disk and visible in the agent plane at the same time. Every spawn
+is recorded under a short slug in .obp/state.json, and the later verbs find
 it by that slug.
 
 1. Spawn a planning agent in an isolated worktree (interactive, plan mode):
@@ -229,8 +229,8 @@ ESCAPE HATCH: OBP CLAUDE
 
 Tags are deliberately opinionated. When you'd rather drive Claude Code
 yourself with its own flags — but still want the worktree, the tracked slug
-and a window the cockpit can see — use the passthrough. It's aliased to c, so
-it reads about the same as typing claude:
+and a window the agent plane can see — use the passthrough. It's aliased to c,
+so it reads about the same as typing claude:
 
     > obp c --model opus -p "fix the flaky retry test"
     > obp c --slug hotfix -- --agent Explore --effort low
@@ -260,7 +260,7 @@ The loop verbs are plain shell commands, so a Claude Code session can drive
 them itself (via its Bash tool) — the same plan → implement → review → fork
 loop it would otherwise run with its native subagents. The difference is
 visibility: native subagents run off-screen, but an obp spawn opens a
-real tmux window that shows up in the cockpit, so you can watch each
+real tmux window that shows up in the agent plane, so you can watch each
 sub-agent, read its live output, and approve its prompts as it works.
 
 spawn opens a visible pane in an isolated worktree, review has a fresh
@@ -315,7 +315,7 @@ FILES
                                       (shared)
     crates/obp/src/scan.rs            enumerates agent panes, classifies each,
                                       emits + caches the rows
-    crates/obp/src/ui.rs              the fzf cockpit (binds + auto-refresh
+    crates/obp/src/ui.rs              the fzf agent plane (binds + auto-refresh
                                       loop) and window opener
     crates/obp/src/tmux.rs            tmux + fzf helpers
 
