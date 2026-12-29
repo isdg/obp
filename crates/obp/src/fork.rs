@@ -27,8 +27,8 @@ pub fn run(parent_slug: &str, tag: Option<&str>, prompt: Option<&str>) -> Result
     let root = git::root()?;
     let existing: BTreeSet<String> = state::load()?.into_keys().collect();
     let slug = spawn::unique_slug(&format!("{parent_slug}-fork"), &existing);
-    let branch = format!("orchbus/{slug}");
-    let worktree = root.join(".orchbus/worktrees").join(&slug);
+    let branch = format!("obp/{slug}");
+    let worktree = root.join(".obp/worktrees").join(&slug);
 
     // Branch the code from the parent's branch tip.
     let base = git::rev_parse(&parent.branch)?;

@@ -165,7 +165,7 @@ enum Cmd {
         #[arg(long, default_value_t = 600)]
         timeout: u64,
     },
-    /// Capture a spawned agent's plan to .orchbus/plans/<slug>.md.
+    /// Capture a spawned agent's plan to .obp/plans/<slug>.md.
     Capture {
         /// The spawn slug (see `obp list` / state.json).
         slug: String,

@@ -4,7 +4,7 @@
 //!
 //! Three built-ins cover the plan → implement → review flow and work with **no
 //! config file**. A project can override a built-in or add its own tag in
-//! `.orchbus/agents.toml`:
+//! `.obp/agents.toml`:
 //!
 //! ```toml
 //! [implement]
@@ -73,20 +73,20 @@ pub fn builtin(name: &str) -> Option<Tag> {
     }
 }
 
-/// Resolve a tag by name: a `.orchbus/agents.toml` entry wins over the built-in;
+/// Resolve a tag by name: a `.obp/agents.toml` entry wins over the built-in;
 /// otherwise the built-in; otherwise an error listing what's available.
 pub fn resolve(name: &str) -> Result<Tag> {
     if let Some(t) = load_config()?.remove(name) {
         return Ok(t);
     }
     builtin(name).with_context(|| {
-        format!("unknown tag '{name}' (built-ins: plan, implement, review; or define it in .orchbus/agents.toml)")
+        format!("unknown tag '{name}' (built-ins: plan, implement, review; or define it in .obp/agents.toml)")
     })
 }
 
-/// Parse `.orchbus/agents.toml` into a name→Tag map (empty if the file is absent).
+/// Parse `.obp/agents.toml` into a name→Tag map (empty if the file is absent).
 fn load_config() -> Result<BTreeMap<String, Tag>> {
-    let path = git::orchbus_dir()?.join("agents.toml");
+    let path = git::obp_dir()?.join("agents.toml");
     match std::fs::read_to_string(&path) {
         Ok(body) => {
             toml::from_str(&body).with_context(|| format!("parsing {}", path.display()))

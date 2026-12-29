@@ -12,7 +12,7 @@ use obp_agent::agent;
 
 pub fn run(slug: &str) -> Result<()> {
     let entry = state::get(slug)?;
-    let review = git::orchbus_dir()?.join("reviews").join(format!("{slug}.md"));
+    let review = git::obp_dir()?.join("reviews").join(format!("{slug}.md"));
     if !review.exists() {
         bail!("no review for '{slug}' yet — run `obp review {slug}` first");
     }
@@ -48,7 +48,7 @@ pub fn run(slug: &str) -> Result<()> {
 }
 
 /// The one-line instruction. Points at the review file by absolute path (the agent
-/// runs in the worktree, so a repo-root-relative `.orchbus/...` path wouldn't
+/// runs in the worktree, so a repo-root-relative `.obp/...` path wouldn't
 /// resolve) rather than pasting multi-line findings into the prompt.
 fn instruction(review_path: &str) -> String {
     format!(
@@ -63,8 +63,8 @@ mod tests {
 
     #[test]
     fn instruction_points_at_review_and_is_single_line() {
-        let i = instruction("/repo/.orchbus/reviews/x.md");
-        assert!(i.contains("/repo/.orchbus/reviews/x.md"));
+        let i = instruction("/repo/.obp/reviews/x.md");
+        assert!(i.contains("/repo/.obp/reviews/x.md"));
         assert!(i.contains("spec and correctness"));
         assert!(!i.contains('\n'), "must be one line so send-keys doesn't submit early");
     }

@@ -5,7 +5,7 @@
 //! brand-new `claude -p` session (no prior context, so it can't rubber-stamp its
 //! own reasoning) and ask for two axes, spec (does the diff match the plan?) and
 //! correctness. `--plan` runs the same fresh agent over just the plan, the optional
-//! pre-implement gate. Findings land in `.orchbus/reviews/<slug>.md`.
+//! pre-implement gate. Findings land in `.obp/reviews/<slug>.md`.
 
 use crate::{git, plan, state, tags};
 use anyhow::{Context, Result};
@@ -86,7 +86,7 @@ fn extract_findings(result: &str) -> String {
 }
 
 fn write_review(slug: &str, findings: &str) -> Result<PathBuf> {
-    let path = git::orchbus_dir()?.join("reviews").join(format!("{slug}.md"));
+    let path = git::obp_dir()?.join("reviews").join(format!("{slug}.md"));
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
     }

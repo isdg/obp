@@ -1,4 +1,4 @@
-//! Per-slug record of an obp-spawned agent, persisted to `.orchbus/state.json`.
+//! Per-slug record of an obp-spawned agent, persisted to `.obp/state.json`.
 //!
 //! This is what makes fork/resume/review deterministic: spawn pins a `session_id`
 //! and records where the agent lives (worktree, branch, base commit) under a short
@@ -31,7 +31,7 @@ pub struct Entry {
 }
 
 fn path() -> Result<PathBuf> {
-    Ok(git::orchbus_dir()?.join("state.json"))
+    Ok(git::obp_dir()?.join("state.json"))
 }
 
 /// Load the whole slug→Entry map (empty if the store doesn't exist yet).
@@ -47,7 +47,7 @@ pub fn load() -> Result<BTreeMap<String, Entry>> {
 pub fn get(slug: &str) -> Result<Entry> {
     load()?
         .remove(slug)
-        .with_context(|| format!("no spawned agent '{slug}' (see `obp list` / .orchbus/state.json)"))
+        .with_context(|| format!("no spawned agent '{slug}' (see `obp list` / .obp/state.json)"))
 }
 
 /// Insert or replace an entry, then persist the whole store atomically.
@@ -65,10 +65,10 @@ pub fn remove(slug: &str) -> Result<bool> {
     Ok(existed)
 }
 
-/// Serialize + write `.orchbus/state.json` atomically (temp file + rename), the
+/// Serialize + write `.obp/state.json` atomically (temp file + rename), the
 /// same discipline `scan.rs` uses for its cache.
 fn write_all(all: &BTreeMap<String, Entry>) -> Result<()> {
-    let dir = git::orchbus_dir()?;
+    let dir = git::obp_dir()?;
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let body = serde_json::to_string_pretty(all).context("serializing state")?;
     let final_path = dir.join("state.json");
@@ -86,8 +86,8 @@ mod tests {
     fn entry_json_round_trips() {
         let e = Entry {
             slug: "fix-flaky".into(),
-            worktree: "/repo/.orchbus/worktrees/fix-flaky".into(),
-            branch: "orchbus/fix-flaky".into(),
+            worktree: "/repo/.obp/worktrees/fix-flaky".into(),
+            branch: "obp/fix-flaky".into(),
             base: "abc123".into(),
             tag: "plan".into(),
             agent: "claude".into(),

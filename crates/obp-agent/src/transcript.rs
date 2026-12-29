@@ -20,7 +20,7 @@ pub fn projects_dir() -> Result<PathBuf> {
 }
 
 /// Claude's project-dir encoding: every non-alphanumeric char becomes `-`
-/// (one-to-one, so `/Users/x/.orchbus` → `-Users-x--orchbus`).
+/// (one-to-one, so `/Users/x/.obp` → `-Users-x--obp`).
 pub fn encode_cwd(cwd: &str) -> String {
     cwd.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
 }
@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn encode_cwd_maps_non_alnum_to_dash() {
-        assert_eq!(encode_cwd("/Users/x/.orchbus/wt"), "-Users-x--orchbus-wt");
+        assert_eq!(encode_cwd("/Users/x/.obp/wt"), "-Users-x--obp-wt");
     }
 
     #[test]

@@ -52,8 +52,8 @@ pub(crate) fn open(
     let root = git::root()?; // also asserts we're in a repo
     let existing: BTreeSet<String> = state::load()?.into_keys().collect();
     let slug = unique_slug(slug_base, &existing);
-    let branch = branch.map(str::to_string).unwrap_or_else(|| format!("orchbus/{slug}"));
-    let worktree = root.join(".orchbus/worktrees").join(&slug);
+    let branch = branch.map(str::to_string).unwrap_or_else(|| format!("obp/{slug}"));
+    let worktree = root.join(".obp/worktrees").join(&slug);
     let base = git::head()?;
 
     // Filesystem isolation via a worktree on a new branch.
