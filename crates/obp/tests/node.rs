@@ -7,6 +7,7 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// A private tmux server addressed only by an explicit socket path (`-S`), which tmux never
@@ -17,6 +18,10 @@ struct Tmux {
 }
 
 static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+/// macOS can't open a pipe that no other thread's child inherits. A tmux server
+/// started by such a child would hold a helper's stdin open until it ends.
+static FORK: Mutex<()> = Mutex::new(());
 
 impl Tmux {
     fn new() -> Option<Tmux> {
@@ -54,7 +59,10 @@ impl Tmux {
     }
 
     fn node(&self, verb: &str, req: Value) -> (bool, Value) {
-        let mut child = self.helper(verb).spawn().unwrap();
+        let mut child = {
+            let _one_at_a_time = FORK.lock().unwrap();
+            self.helper(verb).spawn().unwrap()
+        };
         child.stdin.take().unwrap().write_all(req.to_string().as_bytes()).unwrap();
         let out = child.wait_with_output().unwrap();
         (out.status.success(), serde_json::from_slice(&out.stdout).expect("stdout is one JSON value"))
@@ -172,6 +180,55 @@ fn a_killed_helper_still_gets_its_pane_tagged() {
     Command::new("kill").args(["-9", "--", &format!("-{}", child.id())]).status().unwrap();
     child.wait().unwrap();
     eventually("the pane was tagged", || t.tags() == ["-", "h1"]);
+}
+
+/// Spawn every request at once, as Virtual Kubelet does.
+fn spawn_together(t: &Tmux, reqs: &[Value]) -> Vec<(bool, Value)> {
+    std::thread::scope(|s| {
+        let all: Vec<_> = reqs.iter().map(|r| s.spawn(|| t.node("spawn", r.clone()))).collect();
+        all.into_iter().map(|h| h.join().unwrap()).collect()
+    })
+}
+
+#[test]
+fn agents_started_together_share_their_new_session() {
+    let Some(t) = Tmux::new() else { return };
+    for round in 0..8 {
+        let mut reqs: Vec<Value> =
+            (0..8).map(|i| agent(&format!("r{round}-{i}"), "sleep 30")).collect();
+        reqs.iter_mut().for_each(|r| r["session"] = json!(format!("team/{round}")));
+        for (ok, r) in spawn_together(&t, &reqs) {
+            assert!(ok, "round {round}: {r}");
+        }
+    }
+    let mut tags = t.tags();
+    tags.sort();
+    let want: Vec<String> = (0..8).flat_map(|r| (0..8).map(move |i| format!("r{r}-{i}"))).collect();
+    assert_eq!(tags, want);
+}
+
+/// An agent that ends at once takes its session with it.
+#[test]
+fn a_session_that_just_closed_is_opened_again() {
+    let Some(t) = Tmux::new() else { return };
+    assert!(t.node("spawn", json!({"uid": "keep", "session": "other", "name": "n", "cwd": "/",
+        "argv": ["sleep", "30"]})).0);
+    for round in 0..8 {
+        let reqs: Vec<Value> =
+            (0..8).map(|i| agent(&format!("e{round}-{i}"), "exit 0")).collect();
+        for (ok, r) in spawn_together(&t, &reqs) {
+            assert!(ok, "round {round}: {r}");
+        }
+    }
+}
+
+#[test]
+fn one_uid_asked_for_together_is_one_agent() {
+    let Some(t) = Tmux::new() else { return };
+    let reqs = vec![agent("same", "sleep 30"); 8];
+    let panes: Vec<Value> = spawn_together(&t, &reqs).into_iter().map(|(_, r)| r["pane"].clone()).collect();
+    assert!(panes[0].is_string() && panes.iter().all(|p| *p == panes[0]), "{panes:?}");
+    assert_eq!(t.tags(), ["same"]);
 }
 
 #[test]

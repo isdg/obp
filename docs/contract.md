@@ -115,8 +115,10 @@ user's own server the way a missing `TMUX_TMPDIR` does.
 `approve` re-reads the screen immediately before sending, so a menu that closed since the caller
 looked never receives a keystroke. `spawn` opens a detached window in
 `session`, creating the session with the agent as its first window when it
-does not exist. `@obp_uid` is set in the same tmux call that opens the pane, so
-a helper killed halfway leaves no agent without its uid. `env` is set in the pane's
+does not exist. It asks for the uid and the session, opens the pane and sets
+`@obp_uid` in one tmux call, which no other client can interrupt: any number of
+spawns may run at once, and a helper killed halfway leaves no agent without its
+uid. `env` is set in the pane's
 environment, which is how `OBP_POD_UID` (§5) reaches the probe. A pane whose
 process exits disappears from `list-panes`; the node reports that pod as terminated.
 

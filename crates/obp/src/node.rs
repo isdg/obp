@@ -180,29 +180,28 @@ fn spawn(r: &SpawnReq) -> Result<String> {
     if r.session.starts_with('$') || r.session.contains([':', '.']) {
         bail!("tmux can't address a session named {:?}", r.session);
     }
-    if let Some(p) = pane_of(&r.uid)? {
-        return Ok(p.pane);
-    }
-    let has_session = tmux_command()
-        .args(["has-session", "-t", &format!("={}", r.session)])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false);
-    let out = tmux_script(&spawn_script(r, has_session))?;
+    let out = tmux_script(&spawn_script(r))?;
     let pane = out.split_whitespace().next().filter(|p| p.starts_with('%'));
     Ok(pane.with_context(|| format!("tmux opened no pane: {out:?}"))?.to_string())
 }
 
 /// The tmux script that opens `r` detached, tags its pane and prints the pane's
-/// id. Both happen in one go: an agent whose pane had no tag yet would be taken
-/// for missing, and started a second time.
-fn spawn_script(r: &SpawnReq, has_session: bool) -> String {
-    if has_session {
-        open_script(r, "new-window -a", &format!("={}:{{end}}", r.session))
-    } else {
-        let new = format!("new-session -s {}", quote(&literal(&r.session)));
-        open_script(r, &new, &format!("={}:", r.session))
-    }
+/// id, or only prints it when `uid` runs already. tmux runs a script without
+/// letting another client in between, so what it asks still holds when it acts.
+fn spawn_script(r: &SpawnReq) -> String {
+    let running = quote(&format!(
+        "#{{S:#{{W:#{{P:#{{?#{{==:#{{{UID_OPTION}}},{}}},#{{pane_id}} ,}}}}}}}}",
+        operand(&r.uid)
+    ));
+    let has_session =
+        quote(&format!("#{{S:#{{?#{{==:#{{session_name}},{}}},1,}}}}", operand(&r.session)));
+    let window = open_script(r, "new-window -a", &format!("={}:{{end}}", r.session));
+    let new = format!("new-session -s {}", quote(&literal(&r.session)));
+    let session = open_script(r, &new, &format!("={}:", r.session));
+    format!(
+        "if-shell -F {running} {{ display-message -p {running} }} \
+         {{ if-shell -F {has_session} {{ {window} }} {{ {session} }} }}\n"
+    )
 }
 
 /// `target` is where the pane is once it is open.
@@ -224,6 +223,11 @@ fn open_script(r: &SpawnReq, verb: &str, target: &str) -> String {
 /// `s` as text in a tmux format, for the options that expand one.
 fn literal(s: &str) -> String {
     s.replace('#', "##")
+}
+
+/// `s` as one side of a comparison in a tmux format.
+fn operand(s: &str) -> String {
+    literal(s).replace(',', "#,").replace('}', "#}")
 }
 
 /// `s` as one word of a tmux script. Everything tmux could read as syntax goes
@@ -374,22 +378,17 @@ mod tests {
     }
 
     #[test]
-    fn spawn_opens_and_tags_a_window_in_an_existing_session() {
-        assert_eq!(
-            spawn_script(&req(), true),
+    fn spawn_opens_and_tags_in_one_script() {
+        let a = spawn_script(&req());
+        assert!(a.contains(
             concat!(
-                r##"new-window -a -d -P -F "\043\173pane_id\175" -t "=demo:\173end\175" "##,
+                r##"{ new-window -a -d -P -F "\043\173pane_id\175" -t "=demo:\173end\175" "##,
                 r##"-n "agent-a" -c "/w" -e "OBP_POD_UID=u1" -- "claude" "-p" "go" "##,
-                r##"; set-option -p -t "=demo:\173end\175" @obp_uid "u1""##,
+                r##"; set-option -p -t "=demo:\173end\175" @obp_uid "u1" }"##,
             )
-        );
-    }
-
-    #[test]
-    fn spawn_creates_the_session_when_missing() {
-        let a = spawn_script(&req(), false);
-        assert!(a.starts_with(r#"new-session -s "demo" -d -P"#), "{a}");
-        assert!(a.ends_with(r#"-- "claude" "-p" "go" ; set-option -p -t "=demo:" @obp_uid "u1""#), "{a}");
+        ), "{a}");
+        assert!(a.contains(r##"{ new-session -s "demo" -d -P -F "\043\173pane_id\175" -n "agent-a""##), "{a}");
+        assert!(a.ends_with("; set-option -p -t \"=demo:\" @obp_uid \"u1\" } }\n"), "{a}");
     }
 
     #[test]
@@ -398,6 +397,7 @@ mod tests {
         assert_eq!(quote("\"$~#{;}\\\n"), r#""\042\044\176\043\173\073\175\134\012""#);
         assert_eq!(quote("❯ é"), "\"❯ é\"");
         assert_eq!(literal("a#b"), "a##b");
+        assert_eq!(operand("a#b, {c}"), "a##b#, {c#}");
     }
 
     #[test]
