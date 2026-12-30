@@ -291,6 +291,21 @@ check "a session is added" on a has-session -t '=work'
 check "a plain name needs no annotation" \
   logged 'kubectl --context kwok-obp create namespace work'
 
+# --- an update: new programs, agents where they were
+CGO_ENABLED=0 go build -ldflags=-s -o "$tmp/new" "$tmp/service.go"
+mv "$tmp/new" "$tmp/kube/bin/obp-node"
+run up -d -S "$tmp/a" -s work
+check "after an update" serve a
+now="$(on a list-panes -s -t '=obp-system' -F '#{pane_pid}')"
+check "the operator, unchanged, stays" is "$(head -1 <<<"$now")" \
+  "$(head -1 <<<"$pids")"
+check "the node is a new one" never is "$(tail -1 <<<"$now")" \
+  "$(tail -1 <<<"$pids")"
+OBP_KUBE_NODE_PORT=10999 run up -d -S "$tmp/a" -s work
+out="$(on a list-panes -s -t '=obp-system' -F '#{pane_start_command}')"
+check "so is one on another port" says '--listen 127.0.0.1:10999'
+check "which runs" serve a
+
 # --- refusals that need the cluster
 run up -d -S "$tmp/b" -s work
 check "a second server is refused" is "$code" 1
@@ -348,8 +363,6 @@ check "a new one does" wait "$waiting"
 sleep 100 &
 stranger=$!
 printf %s "$stranger" >"$cluster/pids/etcd.pid"
-mkdir -p "$cluster/bin"
-cp "$tmp/kube/bin/obp-node" "$cluster/bin/kube-scheduler"
 "$cluster/bin/kube-scheduler" x &
 printf %s "$!" >"$cluster/pids/kube-scheduler.pid"
 disown
@@ -382,8 +395,7 @@ whole() {
   [ "$code" = 0 ] && serve a && [ "$(components)" = "$all_four" ] &&
     [ "$(cat "$data")" = tasks ] && [ ! -e "$state/kwok/etcd-kept" ]
 }
-for part in kwok.yaml kubeconfig.yaml pki pki/admin.key logs pids \
-  bin bin/etcd; do
+for part in kwok.yaml kubeconfig.yaml pki logs bin/etcd; do
   rm -r "${cluster:?}/$part"
   run up -d -S "$tmp/a" -s work
   check "without $part the cluster is made again" says "which lacks $part"

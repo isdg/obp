@@ -72,13 +72,17 @@ lock() {
 }
 unlock() { exec 9>&-; }
 
-# The pids of your processes whose command line starts with exactly $1.
+# Your processes whose command line starts with exactly $1: the pid of each,
+# and what follows $1 up to a space.
 processes() {
   ps -A -ww -o pid=,uid=,command= | START="$1" awk -v me="$(id -u)" '
     $2 == me {
       pid = $1
       sub(/^ *[0-9]+ +[0-9]+ /, "")
-      if (index($0, ENVIRON["START"]) == 1) print pid
+      if (index($0, ENVIRON["START"]) != 1) next
+      rest = substr($0, length(ENVIRON["START"]) + 1)
+      sub(/ .*/, "", rest)
+      print pid, rest
     }'
 }
 
@@ -212,27 +216,33 @@ lacks() {
 # start the component. A reboot reuses pids, and a lost file hides a process,
 # so the files are made to say what runs from this cluster's directory.
 match_pids() {
-  local file name pid
+  local running file name pid
+  running="$(processes "$cluster/bin/")"
   for file in "$cluster"/pids/*.pid; do
     [ -f "$file" ] || continue
-    name="$(basename "$file" .pid)"
-    processes "$cluster/bin/$name " | grep -x "$(cat "$file")" >/dev/null ||
-      rm -f "$file"
+    grep -x "$(cat "$file") $(basename "$file" .pid)" <<<"$running" \
+      >/dev/null || rm -f "$file"
   done
-  for pid in $(processes "$cluster/bin/"); do
-    grep -x "$pid" "$cluster"/pids/*.pid >/dev/null 2>&1 || end "$pid"
-  done
+  while read -r pid name; do
+    [ -z "$pid" ] || [ "$pid" = "$(cat "$cluster/pids/$name.pid" 2>&-)" ] ||
+      end "$pid"
+  done <<<"$running"
 }
 
 # Ends processes as kwokctl does, but returns once they are gone: a new etcd
 # can't open its data before.
 end() {
-  local pid tries=0
   kill -9 "$@" 2>/dev/null || true
+  gone "$@" || die "can't end process $*"
+}
+
+# Whether processes are gone, or are within five seconds.
+gone() {
+  local pid tries=0
   for pid in "$@"; do
     while kill -0 "$pid" 2>/dev/null; do
       tries=$((tries + 1))
-      [ "$tries" -lt 100 ] || die "can't end process $pid"
+      [ "$tries" -lt 50 ] || return 1
       sleep 0.1
     done
   done
@@ -242,7 +252,7 @@ end() {
 # else.
 stop_control_plane() {
   local pids
-  pids="$(processes "$cluster/bin/")"
+  pids="$(processes "$cluster/bin/" | cut -d' ' -f1)"
   # shellcheck disable=SC2086
   [ -z "$pids" ] || end $pids
   rm -f "$cluster"/pids/*.pid
@@ -354,25 +364,54 @@ system_window() {
     awk -v name="$1" '$2 == name && !n++ { print $1 }'
 }
 
-# start_service <window> <command>. remain-on-exit goes in the same tmux call:
-# a program that fails at once would close its window before a second one.
-start_service() {
-  local window="$1" id
-  local -a set_env
+# Ends program $2 in obp-system on the server at $1, if it runs there, and
+# returns once it is gone: a new node could not listen before.
+stop_service() {
+  local pids
+  pids="$(tm "$1" -N list-panes -s -t "=$system" \
+    -F '#{pane_dead} #{pane_current_command} #{pane_pid}' 2>/dev/null |
+    awk -v name="$2" '$1 == 0 && $2 == name { print $3 }' || true)"
+  [ -n "$pids" ] || return 0
+  # shellcheck disable=SC2086
+  { kill $pids && gone $pids; } 2>/dev/null || end $pids
+}
+
+# A service's command line and program as one number, to tell an old one by.
+version_of() { { printf '%s\n' "$@" && cat "$1"; } | cksum | cut -d' ' -f1; }
+
+# Whether the service in window $1 already runs as the rest of the arguments
+# say. An update leaves the old one running until up replaces it.
+is_current() {
+  local window="$1"
   shift
+  runs "$socket" "$(basename "$1")" &&
+    [ "$(tm "$socket" -N list-windows -t "=$system" \
+      -F '#{window_name} #{@obp_version}' |
+      awk -v name="$window" '$1 == name { print $2 }')" = \
+      "$(version_of "$@")" ]
+}
+
+# start_service <window> <command>. The options go in the same tmux call: a
+# program that fails at once would close its window before a second one.
+start_service() {
+  local window="$1" id at
+  local -a set_env mark
+  shift
+  stop_service "$socket" "$(basename "$1")"
   set_env=(-e "PATH=$PATH" -e "OBP_TMUX_SOCKET=$socket")
   id="$(system_window "$window" || true)"
+  at="${id:-=$system:$window}"
+  mark=(set-option -w -t "$at" remain-on-exit failed \;
+    set-option -w -t "$at" @obp_version "$(version_of "$@")")
   if [ -n "$id" ]; then
-    tm "$socket" set-option -w -t "$id" remain-on-exit failed \; \
+    tm "$socket" "${mark[@]}" \; \
       respawn-window -k -t "$id" "${set_env[@]}" -- "$@"
   elif tm "$socket" -N has-session -t "=$system" 2>/dev/null; then
     tm "$socket" new-window -d -t "=$system:" -n "$window" "${set_env[@]}" \
-      -- "$@" \; \
-      set-option -w -t "=$system:$window" remain-on-exit failed
+      -- "$@" \; "${mark[@]}"
   else
     tm "$socket" new-session -d -s "$system" -n "$window" "${set_env[@]}" \
-      -- "$@" \; \
-      set-option -w -t "=$system:$window" remain-on-exit failed
+      -- "$@" \; "${mark[@]}"
   fi
 }
 
@@ -390,19 +429,20 @@ check_service() {
 
 start_services() {
   local since='' tries=0
+  local -a operator node_agent
+  operator=("$root/bin/obp-operator" --kubeconfig "$KUBECONFIG")
+  node_agent=("$root/bin/obp-node" --kubeconfig "$KUBECONFIG"
+    --node-name "$node" --client-ca-file "$cluster/pki/ca.crt"
+    --helper "$(command -v obp)"
+    --listen "127.0.0.1:${OBP_KUBE_NODE_PORT:-10250}")
   (umask 077 && mkdir -p "$(dirname "$socket")")
   printf '%s\n' "$socket" >"$record"
-  if ! runs "$socket" obp-operator; then
-    start_service operator \
-      "$root/bin/obp-operator" --kubeconfig "$KUBECONFIG"
-  fi
-  if ! runs "$socket" obp-node; then
+  is_current operator "${operator[@]}" ||
+    start_service operator "${operator[@]}"
+  if ! is_current node "${node_agent[@]}"; then
+    stop_service "$socket" obp-node
     since="$(date -u +%Y-%m-%dT%H:%M:%S)"
-    start_service node \
-      "$root/bin/obp-node" --kubeconfig "$KUBECONFIG" --node-name "$node" \
-      --client-ca-file "$cluster/pki/ca.crt" \
-      --helper "$(command -v obp)" \
-      --listen "127.0.0.1:${OBP_KUBE_NODE_PORT:-10250}"
+    start_service node "${node_agent[@]}"
   fi
   until node_beats "$since"; do
     sleep 0.5
@@ -531,9 +571,9 @@ stop_everything() {
   trap '' HUP
   at="$(recorded)"
   if [ -n "$at" ]; then
-    if tm "$at" -N has-session -t "=$system" 2>/dev/null; then
-      tm "$at" -N kill-session -t "=$system"
-    fi
+    stop_service "$at" obp-node
+    stop_service "$at" obp-operator
+    tm "$at" -N kill-session -t "=$system" 2>/dev/null || true
     agents="$(tm "$at" -N list-panes -a -F '#{@obp_uid}' 2>/dev/null |
       grep -c . || true)"
   fi
