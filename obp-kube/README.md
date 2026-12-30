@@ -111,6 +111,12 @@ Its state is in `~/.local/state/obp`, the control plane's programs, a download
 of about 230 MB, in `~/.cache/obp/kwok`. `OBP_KUBE_NODE_PORT` moves the node
 off port 10250.
 
+Only you can change the cluster. etcd, where it is stored, has no port: it
+listens on sockets in a directory that only you can enter. The API server, the
+controller manager, the scheduler and the node listen on 127.0.0.1, and tell a
+caller without the cluster's key no more than health, version and metrics. A
+program that runs as you can read that key, and so run anything through it.
+
 -------------------------------------------------------------------------------
 SCREEN
 -------------------------------------------------------------------------------

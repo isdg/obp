@@ -7,6 +7,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=test_lib.sh
 . "$here/test_lib.sh"
 obp_kube="$here/obp-kube"
+cluster="$tmp/st/obp/kwok/clusters/obp"
 
 # Every program of this cluster has $tmp in its arguments.
 ours() { pgrep -f "$tmp/"; }
@@ -37,7 +38,7 @@ free_ports() {
   local port
   while :; do
     port=$((20000 + RANDOM % 9000))
-    for _ in 1 2 3 4 5; do
+    for _ in 1 2 3 4; do
       (: <>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && continue 2
       echo "$port"
       port=$((port + 1))
@@ -48,8 +49,8 @@ free_ports() {
 # shellcheck disable=SC2046
 set -- $(free_ports)
 export OBP_KUBE_NODE_PORT="$1" KWOK_KUBE_APISERVER_PORT="$2" \
-  KWOK_ETCD_PORT="$3" KWOK_KUBE_CONTROLLER_MANAGER_PORT="$4" \
-  KWOK_KUBE_SCHEDULER_PORT="$5" KUBECACHEDIR="$tmp/kubecache"
+  KWOK_KUBE_CONTROLLER_MANAGER_PORT="$3" KWOK_KUBE_SCHEDULER_PORT="$4" \
+  KUBECACHEDIR="$tmp/kubecache"
 
 step() { printf '%3ds  %s\n' "$SECONDS" "$*"; }
 kc() { "$obp_kube" kubectl "$@"; }
@@ -95,6 +96,31 @@ listening() {
     sed -n 's/^n//p'
 }
 
+# stranger <curl arguments> <url>: the status a caller without credentials
+# gets, asking as a page in your browser would.
+stranger() {
+  curl -sk -m 5 -o /dev/null -w '%{http_code}' \
+    -H 'Origin: https://stranger.example' \
+    -H 'Content-Type: application/json' "$@"
+}
+# Whether the etcd protocol, plain or over TLS, is refused at address $1.
+refuses_etcd() {
+  local scheme call
+  for scheme in http https; do
+    for call in kv/put kv/range maintenance/snapshot; do
+      [ "$(stranger --data '{"key":"YQ==","value":"YQ=="}' \
+        "$scheme://$1/v3/$call")" != 200 ] || return 1
+    done
+  done
+}
+
+# etcd runs, and listens on nothing a network could reach.
+no_etcd_port() {
+  local pid
+  pid="$(cat "$cluster/pids/etcd.pid")"
+  kill -0 "$pid" && ! lsof -nP -a -p "$pid" -i
+}
+
 before="$(your_kubeconfig)"
 KUBECONFIG=/nonexistent/config
 export KUBECONFIG
@@ -107,10 +133,27 @@ run up -d -S "$tmp/a" -s local/demo
 check "up" is "$code" 0
 [ "$code" -eq 0 ] || finish e2e
 check "both services run" serve a
-check "six programs listen" is "$(listening | wc -l | tr -d ' ')" 6
+check "four programs listen" is "$(listening | wc -l | tr -d ' ')" 4
 check "on loopback only" is "$(listening | grep -vc '^127\.0\.0\.1:')" 0
 check "your kubeconfig is as it was" is "$(your_kubeconfig)" "$before"
 check "obp-kube kubectl reaches the cluster" kc get namespace local-demo
+
+api="https://127.0.0.1:$KWOK_KUBE_APISERVER_PORT"
+pods="$api/api/v1/namespaces/default/pods"
+node="https://127.0.0.1:$OBP_KUBE_NODE_PORT"
+for address in $(listening); do
+  check "no way into etcd at $address" refuses_etcd "$address"
+done
+check "etcd has no port" no_etcd_port
+check "only you reach its sockets" is \
+  "$(ls -ld "$tmp/st/obp/kwok" | cut -c1-10)" drwx------
+check "a stranger reaches the API server" is "$(stranger "$api/readyz")" 200
+check "but reads nothing" is "$(stranger "$pods")" 403
+check "and writes nothing" is "$(stranger --data \
+  '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"p"}}' "$pods")" 403
+check "nor reaches an agent" is "$(stranger "$node/pods")" 401
+check "nor runs anything" is "$(stranger -X POST \
+  "$node/exec/local-demo/one-agent/agent?command=id&output=1")" 401
 
 step "2. a namespace is a session"
 kc create namespace team >/dev/null
@@ -139,6 +182,7 @@ run up -d -S "$tmp/a" -s local/demo
 check "up again" is "$code" 0
 sleep 5
 check "the same panes, none new" is "$(panes a)" "$kept"
+check "etcd still has no port" no_etcd_port
 check "they run" is "$(running one local-demo && running two team && echo y)" y
 
 step "5. an agent lost meanwhile is ended"

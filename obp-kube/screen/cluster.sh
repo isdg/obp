@@ -122,6 +122,9 @@ kwok() {
   fi
 }
 
+# kwokctl gives etcd two open ports, where any program, and any page in your
+# browser, could write a Pod past the API server for the node to run. Here it
+# has only sockets, relative to the directory kwokctl starts the cluster in.
 write_kwok_config() {
   local cache
   cache="$(printf '%s' "${XDG_CACHE_HOME:-$HOME/.cache}/obp/kwok" |
@@ -132,7 +135,32 @@ apiVersion: config.kwok.x-k8s.io/v1alpha1
 options:
   bindAddress: 127.0.0.1
   cacheDir: '$cache'
+componentsPatches:
+- name: etcd
+  extraArgs:
+  - {key: listen-client-urls, value: 'unix://etcd.sock', override: true}
+  - {key: listen-peer-urls, value: 'unix://etcd-peer.sock', override: true}
+  - {key: enable-grpc-gateway, value: 'false'}
+  - {key: cors, value: 'http://localhost:0'}
+  - {key: host-whitelist, value: 'localhost'}
+- name: kube-apiserver
+  extraArgs:
+  - {key: etcd-servers, value: 'unix://etcd.sock', override: true}
 EOF
+}
+
+# kwokctl stores the command lines when it creates a cluster, and start repeats
+# them: one made without the patches above would stay open.
+refuse_open_etcd() {
+  local flag
+  while read -r flag; do
+    grep -F -- "- $flag" "$cluster/kwok.yaml" >/dev/null && continue
+    down >/dev/null
+    die "stopped this cluster: its etcd runs without $flag, open to" \
+      "other programs. Its Tasks can't be kept, and agents at work stay open" \
+      "on their own. For a new one: rm -r $(printf '%q' "$cluster")"
+  done < <(sed -n "s/.*{key: \([^,]*\), value: '\([^']*\)'.*/--\1=\2/p" \
+    "$state/kwokctl.yaml")
 }
 
 # kwokctl takes whatever has a recorded pid for its own process: it would not
@@ -149,7 +177,8 @@ forget_stale_pids() {
 }
 
 start_control_plane() {
-  (umask 077 && mkdir -p "$state" "$KWOK_WORKDIR")
+  # Yours alone: it holds etcd's sockets and the admin key.
+  mkdir -p "$KWOK_WORKDIR" && chmod 700 "$KWOK_WORKDIR"
   write_kwok_config
   # Written last by an installation: without it, one was cut short.
   if [ -d "$cluster" ] && [ ! -f "$cluster/kubeconfig.yaml" ]; then
@@ -157,6 +186,7 @@ start_control_plane() {
   fi
   if [ -d "$cluster" ]; then
     [ -f "$KUBECONFIG" ] || cp "$cluster/kubeconfig.yaml" "$KUBECONFIG"
+    refuse_open_etcd
     forget_stale_pids
     kwok start cluster --name obp --wait 2m
   else
@@ -167,6 +197,7 @@ start_control_plane() {
       "kube-apiserver=kubelet-client-certificate=$cluster/pki/admin.crt" \
       --extra-args \
       "kube-apiserver=kubelet-client-key=$cluster/pki/admin.key"
+    refuse_open_etcd
   fi
   # kwokctl reports a control plane that never became ready as a success.
   kc get --raw /readyz >/dev/null ||

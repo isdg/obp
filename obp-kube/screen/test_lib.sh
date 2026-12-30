@@ -16,6 +16,8 @@ unset OBP_KUBECONFIG OBP_KUBE_NODE_PORT OBP_KUBE_SKIN OBP_KUBE_CONFIG_DIR
 export XDG_STATE_HOME="$tmp/st" TMUX_TMPDIR="$tmp" SHELL=/bin/sh
 export PATH="$tmp/bin:$PATH"
 mkdir "$tmp/bin"
+# The usual one, so that what must be private is made so.
+umask 022
 
 stub() {
   { echo '#!/usr/bin/env bash' && cat; } >"$tmp/bin/$1"

@@ -63,6 +63,10 @@ echo "with KUBECONFIG=$KUBECONFIG KWOK_WORKDIR=$KWOK_WORKDIR" >>"$LOG"
 case "$*" in
 *" create "*)
   mkdir -p "$CLUSTER/pids" "$CLUSTER/pki"
+  [ -e "$STUBS/ignores-patches" ] ||
+    sed -n "s/.*{key: \(.*\), value: '\([^']*\)'.*/  - --\1=\2/p" "$2" \
+      >"$CLUSTER/kwok.yaml"
+  touch "$CLUSTER/kwok.yaml"
   echo made | tee "$CLUSTER/kubeconfig.yaml" >"$KUBECONFIG" ;;
 *" delete "*) rm -rf "$CLUSTER" ;;
 esac
@@ -179,6 +183,15 @@ check "kwokctl never sees your kubeconfig" is \
   "$(grep '^with' "$log" | sort -u)" \
   "with KUBECONFIG=$state/kubeconfig KWOK_WORKDIR=$state/kwok"
 check "loopback only" grep -x '  bindAddress: 127.0.0.1' "$state/kwokctl.yaml"
+check "etcd has sockets, not ports" is "$(cat "$cluster/kwok.yaml")" \
+  '  - --listen-client-urls=unix://etcd.sock
+  - --listen-peer-urls=unix://etcd-peer.sock
+  - --enable-grpc-gateway=false
+  - --cors=http://localhost:0
+  - --host-whitelist=localhost
+  - --etcd-servers=unix://etcd.sock'
+check "in a directory of yours alone" is \
+  "$(ls -ld "$state/kwok" | cut -c1-10)" drwx------
 check "downloads are cached" \
   grep -x "  cacheDir: '$HOME/.cache/obp/kwok'" "$state/kwokctl.yaml"
 check "every kubectl names the context" is \
@@ -291,6 +304,24 @@ check "and made again" logged 'create cluster --name obp'
 rm "$state/kubeconfig"
 run up -d -S "$tmp/a" -s work
 check "a lost kubeconfig comes back" is "$(cat "$state/kubeconfig")" made
+
+sed -i.bak '/enable-grpc-gateway/d' "$cluster/kwok.yaml"
+: >"$log"
+run up -d -S "$tmp/a" -s work
+check "a cluster with an open etcd is refused" is "$code" 1
+check "and says why" says 'its etcd runs without --enable-grpc-gateway=false'
+check "and what to do" says "rm -r $cluster"
+check "it is stopped" logged 'stop cluster --name obp'
+check "never started" never logged 'start cluster'
+check "with its services" never on a has-session -t '=obp-system'
+rm -r "$cluster"
+touch "$STUBS/ignores-patches"
+run up -d -S "$tmp/a" -s work
+check "so is a new one kwokctl left open" is "$code" 1
+check "which is stopped too" says 'stopped this cluster'
+rm -r "$cluster" "$STUBS/ignores-patches"
+run up -d -S "$tmp/a" -s work
+check "a new one works" is "$code" 0
 
 touch "$STUBS/kwokctl-fails"
 run up -d -S "$tmp/a" -s work
