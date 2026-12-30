@@ -83,6 +83,7 @@ EOF
 # has a recorded pid.
 stub kwokctl.sh <<'EOF'
 start() {
+  mkdir -p "$CLUSTER/etcd/member"
   for part in etcd kube-apiserver kube-controller-manager kube-scheduler; do
     kill -0 "$(cat "$CLUSTER/pids/$part.pid" 2>&-)" 2>&- && continue
     sleep 0.05
@@ -109,7 +110,6 @@ case "$*" in
   echo made | tee "$CLUSTER/kubeconfig.yaml" >"$KUBECONFIG"
   start ;;
 *" start "*) start ;;
-*" delete "*) rm -rf "$CLUSTER" ;;
 esac
 EOF
 stub kubectl <<'EOF'
@@ -374,32 +374,44 @@ check "and leaves another cluster's alone" kill -0 "$theirs"
 kill "$stranger" "$theirs"
 run up -d -S "$tmp/a" -s work
 
-: >"$log"
-rm "$cluster/kubeconfig.yaml"
+data="$cluster/etcd/member/tasks"
+echo tasks >"$data"
+whole() {
+  [ "$code" = 0 ] && serve a && [ "$(components)" = "$all_four" ] &&
+    [ "$(cat "$data")" = tasks ] && [ ! -e "$state/kwok/etcd-kept" ]
+}
+for part in kwok.yaml kubeconfig.yaml pki pki/admin.key logs pids; do
+  rm -r "${cluster:?}/$part"
+  run up -d -S "$tmp/a" -s work
+  check "without $part the cluster is made again" says "which lacks $part"
+  check "without $part: whole, with its data" whole
+done
+sed -i.bak '/enable-grpc-gateway/d' "$cluster/kwok.yaml"
 run up -d -S "$tmp/a" -s work
-check "an installation cut short is removed" logged 'delete cluster --name obp'
-check "and made again" logged 'create cluster --name obp'
+check "an open etcd is closed" says 'lacks --enable-grpc-gateway=false'
+check "and keeps its data" whole
+mv "$cluster/etcd" "$state/kwok/etcd-kept"
+rm -r "$cluster"/pki
+run up -d -S "$tmp/a" -s work
+check "a repair cut short is finished" whole
+
+rm -r "$cluster/pki"
+touch "$STUBS/ignores-patches"
+run up -d -S "$tmp/a" -s work
+check "a cluster kwokctl left open is refused" is "$code" 1
+check "and says why" says 'without --listen-client-urls='
+check "and stopped" is "$(components)" ''
+rm "$STUBS/ignores-patches"
+run up -d -S "$tmp/a" -s work
+check "its data was kept all the same" whole
+
+rm -r "$cluster/etcd" "$cluster/kubeconfig.yaml"
+run up -d -S "$tmp/a" -s work
+check "a creation cut short is made again" says 'creating the control plane'
+check "and works" is "$code/$(components)" "0/$all_four"
 rm "$state/kubeconfig"
 run up -d -S "$tmp/a" -s work
 check "a lost kubeconfig comes back" is "$(cat "$state/kubeconfig")" made
-
-sed -i.bak '/enable-grpc-gateway/d' "$cluster/kwok.yaml"
-: >"$log"
-run up -d -S "$tmp/a" -s work
-check "a cluster with an open etcd is refused" is "$code" 1
-check "and says why" says 'its etcd runs without --enable-grpc-gateway=false'
-check "and what to do" says "rm -r $cluster"
-check "it is stopped" is "$(components)" ''
-check "never started" never logged 'start cluster'
-check "with its services" never on a has-session -t '=obp-system'
-rm -r "$cluster"
-touch "$STUBS/ignores-patches"
-run up -d -S "$tmp/a" -s work
-check "so is a new one kwokctl left open" is "$code" 1
-check "which is stopped too" says 'stopped this cluster'
-rm -r "$cluster" "$STUBS/ignores-patches"
-run up -d -S "$tmp/a" -s work
-check "a new one works" is "$code" 0
 
 touch "$STUBS/kwokctl-fails"
 run up -d -S "$tmp/a" -s work
@@ -446,7 +458,6 @@ both up -d -S "$tmp/a" -s one -- up -d -S "$tmp/a" -s two
 check "two ups at once, on a fresh cluster" is "$code" '0 0'
 check "one waits and says for what" says 'waiting for another obp-kube: up -s '
 check "one cluster is made" is "$(times ' create cluster ')" 1
-check "none is deleted" is "$(times ' delete cluster ')" 0
 check "both sessions are there" on a has-session -t '=one'
 check "both sessions are there" on a has-session -t '=two'
 check "each component runs once" is "$(components)" "$all_four"

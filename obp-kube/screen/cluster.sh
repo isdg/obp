@@ -7,6 +7,7 @@ root="$(dirname "$here")"
 # Spelled as kwokctl spells it, to know its processes by their path.
 state="$(printf '%s/obp' "${XDG_STATE_HOME:-$HOME/.local/state}" | tr -s /)"
 cluster="$state/kwok/clusters/obp"
+kept="$state/kwok/etcd-kept"
 record="$state/server"
 system=obp-system
 
@@ -189,16 +190,18 @@ componentsPatches:
 EOF
 }
 
-# kwokctl stores the command lines when it creates a cluster, and start repeats
-# them: one made without the patches above would stay open.
-refuse_open_etcd() {
-  local flag
+# Names the first thing the cluster lacks, if anything: a file, when its making
+# was cut short, or one of the flags above, when an older obp-kube made it.
+# kwokctl starts such a cluster half, or open.
+lacks() {
+  local part flag
+  for part in kwok.yaml kubeconfig.yaml logs pids \
+    pki/ca.crt pki/admin.crt pki/admin.key; do
+    [ -e "$cluster/$part" ] || { echo "$part" && return; }
+  done
   while read -r flag; do
-    grep -F -- "- $flag" "$cluster/kwok.yaml" >/dev/null && continue
-    stop_everything >/dev/null
-    die "stopped this cluster: its etcd runs without $flag, open to" \
-      "other programs. Its Tasks can't be kept, and agents at work stay open" \
-      "on their own. For a new one: rm -r $(printf '%q' "$cluster")"
+    grep -F -- "- $flag" "$cluster/kwok.yaml" >/dev/null ||
+      { echo "$flag" && return; }
   done < <(sed -n "s/.*{key: \([^,]*\), value: '\([^']*\)'.*/--\1=\2/p" \
     "$state/kwokctl.yaml")
 }
@@ -244,31 +247,53 @@ stop_control_plane() {
 }
 
 start_control_plane() {
+  local lacking
   # Yours alone: it holds etcd's sockets and the admin key.
   mkdir -p "$KWOK_WORKDIR" && chmod 700 "$KWOK_WORKDIR"
   write_kwok_config
-  # Written last by an installation: without it, one was cut short.
-  if [ -d "$cluster" ] && [ ! -f "$cluster/kubeconfig.yaml" ]; then
-    kwok delete cluster --name obp --kubeconfig "$KUBECONFIG"
-  fi
-  if [ -d "$cluster" ]; then
+  lacking="$(lacks)"
+  if [ -n "$lacking" ] || [ -d "$kept" ]; then
+    make_cluster "$lacking"
+  else
     [ -f "$KUBECONFIG" ] || cp "$cluster/kubeconfig.yaml" "$KUBECONFIG"
-    refuse_open_etcd
     match_pids
     kwok start cluster --name obp --wait 2m
-  else
-    say "creating the control plane; the first time downloads about 230 MB"
-    kwok create cluster --name obp --kubeconfig "$KUBECONFIG" \
-      --runtime binary --disable kwok-controller --wait 2m \
-      --extra-args \
-      "kube-apiserver=kubelet-client-certificate=$cluster/pki/admin.crt" \
-      --extra-args \
-      "kube-apiserver=kubelet-client-key=$cluster/pki/admin.key"
-    refuse_open_etcd
   fi
   # kwokctl reports a control plane that never became ready as a success.
   kc get --raw /readyz >/dev/null ||
     die "the control plane does not answer; its logs are in $cluster/logs"
+}
+
+# Makes the cluster new, around the data of the one that lacks $1. The data
+# waits in $kept, where the next up finds it if this one is cut short.
+make_cluster() {
+  local lacking
+  if [ -d "$cluster/etcd/member" ] || [ -d "$kept" ]; then
+    say "repairing the cluster, which lacks ${1:-its data}; Tasks are kept"
+    stop_everything >/dev/null
+    [ -d "$kept" ] || mv "$cluster/etcd" "$kept"
+  else
+    say "creating the control plane; the first time downloads about 230 MB"
+    stop_control_plane
+  fi
+  rm -rf "$cluster"
+  kwok create cluster --name obp --kubeconfig "$KUBECONFIG" \
+    --runtime binary --disable kwok-controller --wait 2m \
+    --extra-args \
+    "kube-apiserver=kubelet-client-certificate=$cluster/pki/admin.crt" \
+    --extra-args \
+    "kube-apiserver=kubelet-client-key=$cluster/pki/admin.key"
+  lacking="$(lacks)"
+  if [ -n "$lacking" ]; then
+    stop_control_plane
+    die "kwokctl made a cluster without $lacking, so it is stopped"
+  fi
+  if [ -d "$kept" ]; then
+    stop_control_plane
+    rm -rf "$cluster/etcd"
+    mv "$kept" "$cluster/etcd"
+    kwok start cluster --name obp --wait 2m
+  fi
 }
 
 apply_crds() {
@@ -517,6 +542,7 @@ stop_everything() {
   else
     say "down"
   fi
+  trap - HUP
 }
 
 [ "${BASH_SOURCE[0]}" = "$0" ] || return 0
