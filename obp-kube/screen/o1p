@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# o1p: k9s over the obp cluster, with the o1p configuration.
+set -euo pipefail
+
+here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+# shellcheck source=lib.sh
+. "$here/lib.sh"
+
+state="${XDG_STATE_HOME:-$HOME/.local/state}"
+kubeconfig="${OBP_KUBECONFIG:-$state/obp/kubeconfig}"
+if [ ! -r "$kubeconfig" ]; then
+  echo "o1p: no obp kubeconfig at $kubeconfig (start the cluster, or set OBP_KUBECONFIG)" >&2
+  exit 1
+fi
+
+# The user's k9s skin, unless O1P_SKIN names another. K9S_SKIN outranks any k9s config file.
+skin="${O1P_SKIN:-$(k9s_skin)}"
+[ -n "$skin" ] && export K9S_SKIN="$skin"
+
+# KUBECONFIG, not only --kubeconfig: plugins run kubectl as child processes, and they must
+# reach the obp cluster, never the user's default context.
+export KUBECONFIG="$kubeconfig"
+export K9S_CONFIG_DIR="${O1P_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/o1p}"
+exec k9s --kubeconfig "$kubeconfig" "$@"

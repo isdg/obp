@@ -1,0 +1,7 @@
+aliases:
+  ag: "pods obp.io/agent=true"
+  agents: ag
+  tk: obp.io/v1alpha1/tasks
+  ap: obp.io/v1alpha1/approvals
+  ar: obp.io/v1alpha1/agentroles
+  ws: obp.io/v1alpha1/workspaces

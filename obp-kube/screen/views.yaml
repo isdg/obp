@@ -1,0 +1,11 @@
+views:
+  ag:
+    columns:
+      - NAMESPACE
+      - NAME
+      - 'STATE:.status.conditions[?(@.type=="obp.io/Idle")].reason'
+      - 'APPROVAL:.status.conditions[?(@.type=="obp.io/AwaitingApproval")].message'
+      - 'INPUT:.status.conditions[?(@.type=="obp.io/AwaitingInput")].message'
+      - 'TASK:.metadata.labels.obp\.io/task'
+      - NODE
+      - AGE
