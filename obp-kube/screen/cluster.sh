@@ -73,9 +73,10 @@ lock() {
 unlock() { exec 9>&-; }
 
 # Your processes whose command line starts with exactly $1: the pid of each,
-# and what follows $1 up to a space.
+# and what follows $1 up to a space. In the C locale ps spells an accent out.
 processes() {
-  ps -A -ww -o pid=,uid=,command= | START="$1" awk -v me="$(id -u)" '
+  LC_ALL=C.UTF-8 ps -A -ww -o pid=,uid=,command= |
+    START="$1" LC_ALL=C awk -v me="$(id -u)" '
     $2 == me {
       pid = $1
       sub(/^ *[0-9]+ +[0-9]+ /, "")

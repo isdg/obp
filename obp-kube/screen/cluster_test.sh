@@ -327,6 +327,17 @@ check "on another server it runs beside this one" serve c
 other down
 check "and stops alone" stays
 
+"$tmp/kube/bin/obp-node" "$tmp/é/etcd" &
+accented=$!
+disown
+found() { (. "$tmp/kube/screen/cluster.sh" && export LC_ALL="$1" &&
+  processes "$tmp/kube/bin/obp-node $tmp/é/"); }
+for locale in C en_US.UTF-8; do
+  check "a path with an accent is found in locale $locale" \
+    is "$(found "$locale")" "$accented etcd"
+done
+kill "$accented"
+
 # --- refusals that need the cluster
 run up -d -S "$tmp/b" -s work
 check "a second server is refused" is "$code" 1
