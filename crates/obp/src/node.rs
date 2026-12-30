@@ -23,11 +23,14 @@ const TAGGED: &str = "tagged ";
 /// Exact tmux socket to use instead of the default server; passed as `-S`, which has no fallback.
 const SOCKET_ENV: &str = "OBP_TMUX_SOCKET";
 
+/// Never a new server, `-N`: a client that a busy server refuses would put one
+/// in its place, and nobody could reach the old one's sessions any more.
 fn tmux_command() -> Command {
     let mut c = Command::new("tmux");
     if let Some(sock) = std::env::var_os(SOCKET_ENV).filter(|s| !s.is_empty()) {
         c.arg("-S").arg(sock);
     }
+    c.arg("-N");
     c
 }
 
@@ -159,7 +162,7 @@ fn tmux<S: AsRef<str>>(args: &[S]) -> Result<String> {
 /// can't cut it short.
 fn tmux_script(script: &str) -> Result<(String, String)> {
     let mut child = tmux_command()
-        .args(["start-server", ";", "source-file", "-"])
+        .args(["source-file", "-"])
         .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -298,16 +301,9 @@ fn kill(uid: &str) -> Result<bool> {
 
 fn list_panes() -> Result<Vec<PaneInfo>> {
     let fmt = format!("#{{pane_id}}\t#{{{UID_OPTION}}}\t#{{pane_pid}}\t#{{pane_current_command}}");
-    match tmux(&["list-panes", "-a", "-F", &fmt]) {
-        Ok(listing) => Ok(parse_panes(&listing)),
-        Err(e) if no_server(&e.to_string()) => Ok(Vec::new()),
-        Err(e) => Err(e),
-    }
-}
-
-/// tmux's two ways of saying there is no server: none started, or its socket is gone.
-fn no_server(err: &str) -> bool {
-    err.contains("no server running") || err.contains("error connecting to")
+    // Without an answer this is an error, not an empty list: a busy server says
+    // "no server running" too, and the node would end every agent at once.
+    Ok(parse_panes(&tmux(&["list-panes", "-a", "-F", &fmt])?))
 }
 
 fn parse_panes(listing: &str) -> Vec<PaneInfo> {
@@ -460,13 +456,6 @@ mod tests {
         assert_eq!(panes.len(), 2);
         assert_eq!(panes[0], PaneInfo { uid: "u1".into(), pane: "%1".into(), pid: 42, command: "claude".into() });
         assert_eq!(panes[1].pid, 0);
-    }
-
-    #[test]
-    fn a_missing_server_is_recognised() {
-        assert!(no_server("tmux list-panes: no server running on /tmp/tmux-501/default"));
-        assert!(no_server("tmux list-panes: error connecting to /tmp/tmux-501/default (No such file or directory)"));
-        assert!(!no_server("tmux list-panes: unknown option"));
     }
 
     #[test]

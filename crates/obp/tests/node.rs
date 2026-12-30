@@ -29,8 +29,9 @@ impl Tmux {
         let n = NEXT.fetch_add(1, Ordering::SeqCst);
         let dir = PathBuf::from("/tmp").join(format!("obp-t{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).ok()?;
-        let socket = dir.join("s");
-        Some(Tmux { dir, socket })
+        let t = Tmux { socket: dir.join("s"), dir };
+        t.tmux(&["-f", "/dev/null", "start-server", ";", "set-option", "-s", "exit-empty", "off"]);
+        Some(t)
     }
 
     /// `obp node <verb>`, about to run, with the test's own tmux first on PATH.
@@ -107,7 +108,6 @@ fn pod_lifecycle_verbs_drive_a_real_tmux_server() {
     let Some(t) = Tmux::new() else { return };
 
     assert_eq!(t.node("version", json!({})), (true, json!({"contract": "v0"})));
-    assert_eq!(t.node("list-panes", json!({})), (true, json!([])), "no server yet is an empty list");
 
     let menu = r#"printf 'Bash(rm -rf build)\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n'; echo "uid=$OBP_POD_UID"; sleep 30"#;
     let (ok, r) = t.node("spawn", agent("u1", menu));
@@ -187,7 +187,7 @@ fn a_spawn_cut_short_leaves_no_untagged_pane() {
 #[test]
 fn a_hook_that_splits_the_window_does_not_take_the_tag() {
     let Some(t) = Tmux::new() else { return };
-    t.tmux(&["-f", "/dev/null", "new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
+    t.tmux(&["new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
     for (i, split) in ["split-window -v", "split-window -b", "split-window -d", "new-window"].iter().enumerate() {
         t.tmux(&["set-hook", "-g", "after-new-window", &format!("{split} 'exec sleep 31'")]);
         t.tmux(&["set-hook", "-g", "after-new-session", &format!("{split} 'exec sleep 31'")]);
@@ -207,7 +207,7 @@ fn a_hook_that_splits_the_window_does_not_take_the_tag() {
 #[test]
 fn agents_started_together_keep_their_own_tags_whatever_a_hook_does() {
     let Some(t) = Tmux::new() else { return };
-    t.tmux(&["-f", "/dev/null", "new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
+    t.tmux(&["new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
     for (round, hook) in ["run-shell true", "run-shell 'sleep 0.2'", "split-window -v ; run-shell true"].iter().enumerate() {
         t.tmux(&["set-hook", "-g", "after-new-window", hook]);
         let reqs: Vec<Value> = (0..6).map(|i| agent(&format!("w{round}{i}"), &format!("exec sleep 4{i}"))).collect();
@@ -232,7 +232,7 @@ fn agents_started_together_keep_their_own_tags_whatever_a_hook_does() {
 #[test]
 fn a_session_name_tmux_rewrites_opens_nothing() {
     let Some(t) = Tmux::new() else { return };
-    t.tmux(&["-f", "/dev/null", "new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
+    t.tmux(&["new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
     let mut req = agent("n1", "sleep 30");
     req["session"] = json!("team\\api");
     for _ in 0..2 {
@@ -249,7 +249,7 @@ fn a_session_name_tmux_rewrites_opens_nothing() {
 #[test]
 fn a_killed_helper_still_gets_its_pane_tagged() {
     let Some(t) = Tmux::new() else { return };
-    t.tmux(&["-f", "/dev/null", "new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
+    t.tmux(&["new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
     t.tmux(&["set-hook", "-g", "after-new-window", "run-shell 'sleep 1'"]);
 
     let mut child = t.helper("spawn").process_group(0).spawn().unwrap();
@@ -307,6 +307,19 @@ fn one_uid_asked_for_together_is_one_agent() {
     let panes: Vec<Value> = spawn_together(&t, &reqs).into_iter().map(|(_, r)| r["pane"].clone()).collect();
     assert!(panes[0].is_string() && panes.iter().all(|p| *p == panes[0]), "{panes:?}");
     assert_eq!(t.tags(), ["same"]);
+}
+
+/// A busy server refuses a client just as a missing one does.
+#[test]
+fn a_server_that_does_not_answer_is_an_error_and_not_replaced() {
+    let Some(t) = Tmux::new() else { return };
+    t.tmux(&["kill-server"]);
+    eventually("the server ended", || t.tmux(&["-N", "display-message", "-p", "up"]).is_empty());
+    for (verb, req) in [("list-panes", json!({})), ("spawn", agent("z1", "sleep 30"))] {
+        let (ok, r) = t.node(verb, req);
+        assert!(!ok && r["error"].is_string(), "{verb}: {r}");
+    }
+    assert_eq!(t.tmux(&["-N", "display-message", "-p", "up"]), "", "nobody started one");
 }
 
 #[test]

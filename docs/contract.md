@@ -106,7 +106,7 @@ Requests may carry fields a verb does not know; they are ignored.
 | `version` | `{}` | `{"contract": "v0"}` |
 | `spawn` | `{"uid", "session", "name", "cwd", "argv": [..], "env": {..}}` | `{"pane": "%12"}`; the existing pane when `uid` already runs |
 | `kill` | `{"uid"}` | `{"killed": true}`, or `false` when no pane had `uid` |
-| `list-panes` | `{}` | `[{"uid", "pane", "pid", "command"}]`, only panes with `@obp_uid`; `[]` when no tmux server runs |
+| `list-panes` | `{}` | `[{"uid", "pane", "pid", "command"}]`, only panes with `@obp_uid`; an error, never `[]`, when no tmux server answers |
 | `state` | `{"uid"}` | `{"pane", "state", "question", "tool_use_id", "source"}`; `state` as in §2, `question` empty unless the agent is asking, `tool_use_id` the pending call when the probe names one, `source` `probe` or `screen` (§5) |
 | `approve` | `{"uid", "choice"?, "tool_use_id"?}` | `{"sent": true}`, or `false` when no approval menu is on screen, the probe says the agent is not asking for approval, or `tool_use_id` is not the call it is asking about; `choice` 1-9, default the highlighted option |
 | `cancel`, `interrupt` | `{"uid"}` | `{"sent": true}` |
@@ -116,6 +116,10 @@ Requests may carry fields a verb does not know; they are ignored.
 The helper talks to the default tmux server. `OBP_TMUX_SOCKET` names an exact socket
 instead, passed to tmux as `-S`; `obp-kube up` and the tests always set it, because `-S` never falls back to the
 user's own server the way a missing `TMUX_TMPDIR` does.
+
+No verb starts a tmux server. One too busy to take another client looks like a
+missing one, and a new server would replace it: all its sessions would be out
+of reach.
 
 `approve` re-reads the screen immediately before sending, so a menu that closed since the caller
 looked never receives a keystroke. `spawn` opens a detached window in

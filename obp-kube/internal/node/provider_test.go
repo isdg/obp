@@ -526,6 +526,16 @@ func TestAnAgentStartedDuringASyncIsNotTakenForAClosedOne(t *testing.T) {
 	}
 }
 
+func TestNobodyEndsWhileTmuxDoesNotAnswer(t *testing.T) {
+	f := newFakeTmux()
+	p, seen := newTestProvider(f)
+	_ = p.CreatePod(context.Background(), agentPod("u1"))
+	f.failing = map[string]int{"list-panes": 1}
+	if err := p.sync(context.Background()); err == nil || len(*seen) != 1 {
+		t.Errorf("err %v, seen %d", err, len(*seen))
+	}
+}
+
 func TestAnApprovalMenuSurfacesAsAConditionWithTheQuestion(t *testing.T) {
 	f := newFakeTmux()
 	p, seen := newTestProvider(f)

@@ -386,7 +386,7 @@ create_namespace() {
 
 make_session() {
   local error
-  error="$(tm "$socket" new-session -d -s "$session" 2>&1)" ||
+  error="$(tm "$socket" -N new-session -d -s "$session" 2>&1)" ||
     tm "$socket" -N has-session -t "=$session" 2>/dev/null || die "$error"
 }
 
