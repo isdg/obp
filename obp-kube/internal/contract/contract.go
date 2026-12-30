@@ -29,6 +29,10 @@ const (
 // can't be the namespace's own name, as for local/obs.
 const AnnSession = "obp.io/session"
 
+// SystemSession is where obp-kube runs its services. `obp-kube down` closes it,
+// so no agent opens in it.
+const SystemSession = "obp-system"
+
 // EnvPodUID is set in every agent pane so hooks can name their pod (§5).
 const EnvPodUID = "OBP_POD_UID"
 

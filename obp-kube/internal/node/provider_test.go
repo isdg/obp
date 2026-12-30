@@ -391,6 +391,29 @@ func TestANamespaceMapsToItsSession(t *testing.T) {
 	}
 }
 
+func TestNoAgentOpensAmongTheServices(t *testing.T) {
+	for _, ns := range []*corev1.Namespace{
+		namespace("obp-system", nil),
+		namespace("team", map[string]string{contract.AnnSession: "obp-system"}),
+	} {
+		f := newFakeTmux()
+		client := fake.NewClientset(ns)
+		p, seen := newTestProviderOn(f, client)
+		pod := agentPod("u1")
+		pod.Namespace = ns.Name
+		_ = p.CreatePod(context.Background(), pod)
+		if why := waitingReason((*seen)[0]); f.spawns != 0 || !strings.Contains(why, "obp.io/session of namespace "+ns.Name) {
+			t.Errorf("%s: spawns %d, %q", ns.Name, f.spawns, why)
+		}
+		moved := namespace(ns.Name, map[string]string{contract.AnnSession: "work"})
+		_, _ = client.CoreV1().Namespaces().Update(context.Background(), moved, metav1.UpdateOptions{})
+		p.openWaiting(context.Background())
+		if got := f.panes["u1"].Session; got != "work" {
+			t.Errorf("%s: session %q once it is moved", ns.Name, got)
+		}
+	}
+}
+
 func TestAnAgentWaitsUntilItsNamespaceCanBeRead(t *testing.T) {
 	client := fake.NewClientset(namespace("platform", map[string]string{contract.AnnSession: "local/obs"}))
 	failures := 3

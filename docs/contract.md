@@ -30,7 +30,9 @@ Kubernetes maps to tmux:
 A namespace can't hold a slash, so session `local/obs` is namespace
 `local-obs` with `obp.io/session: local/obs`. The value is a tmux session name
 as tmux keeps it: no `.` and no `:`. The node reads it when it opens an agent
-and waits until it can: an agent never opens in the wrong session.
+and waits until it can: an agent never opens in the wrong session. Session
+`obp-system` belongs to obp-kube's services, and `obp-kube down` closes it: an
+agent that would open there waits until its namespace names another.
 
 Written by the operator, read by the node.
 

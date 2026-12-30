@@ -192,10 +192,15 @@ func (p *provider) session(ctx context.Context, namespace string) (string, error
 	if err != nil {
 		return "", err
 	}
-	if name := ns.Annotations[contract.AnnSession]; name != "" {
-		return name, nil
+	name := ns.Annotations[contract.AnnSession]
+	if name == "" {
+		name = namespace
 	}
-	return namespace, nil
+	if name == contract.SystemSession {
+		return "", fmt.Errorf("session %s is for obp-kube's own services: name another in the annotation %s of namespace %s",
+			name, contract.AnnSession, namespace)
+	}
+	return name, nil
 }
 
 // notOpen is pod with the reason it has no pane yet. An agent that ran before
