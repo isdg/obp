@@ -3,7 +3,7 @@ export CGO_ENABLED := 0
 
 ENVTEST_K8S_VERSION ?= 1.36.x
 
-.PHONY: build test vet generate manifests verify envtest-assets
+.PHONY: build test e2e vet generate manifests verify envtest-assets
 build:
 	go build -o bin/obp-node ./cmd/obp-node
 	go build -o bin/obp-operator ./cmd/obp-operator
@@ -21,3 +21,6 @@ vet:
 test:
 	KUBEBUILDER_ASSETS="$$(go tool setup-envtest use $(ENVTEST_K8S_VERSION) -p path)" go test ./...
 	screen/cluster_test.sh
+# A real cluster of its own; needs kwokctl, kubectl and tmux.
+e2e:
+	screen/e2e.sh

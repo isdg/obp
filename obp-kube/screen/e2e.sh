@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# The whole cluster, for real, with a claude that costs nothing. Everything it
+# starts has its own state, ports and tmux servers, so yours can stay up.
+set -uo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=test_lib.sh
+. "$here/test_lib.sh"
+obp_kube="$here/obp-kube"
+
+# Every program of this cluster has $tmp in its arguments.
+ours() { pgrep -f "$tmp/"; }
+
+cleanup() {
+  local pid
+  run down
+  kill_servers
+  for pid in $(ours); do kill -9 "$pid" 2>/dev/null; done
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+trap 'exit 1' INT TERM
+
+if command -v cargo >/dev/null; then
+  cargo install --quiet --debug --locked --path "$here/../../crates/obp" \
+    --root "$tmp" 2>/dev/null || exit 1
+elif ! command -v obp >/dev/null; then
+  echo "e2e: needs obp, or cargo to build it" >&2
+  exit 1
+fi
+stub claude <<'EOF'
+printf '%s\n' "● stub $1" '❯ '
+exec sleep 3600
+EOF
+
+free_ports() {
+  local port
+  while :; do
+    port=$((20000 + RANDOM % 9000))
+    for _ in 1 2 3 4 5; do
+      (: <>"/dev/tcp/127.0.0.1/$port") 2>/dev/null && continue 2
+      echo "$port"
+      port=$((port + 1))
+    done
+    return
+  done
+}
+# shellcheck disable=SC2046
+set -- $(free_ports)
+export OBP_KUBE_NODE_PORT="$1" KWOK_KUBE_APISERVER_PORT="$2" \
+  KWOK_ETCD_PORT="$3" KWOK_KUBE_CONTROLLER_MANAGER_PORT="$4" \
+  KWOK_KUBE_SCHEDULER_PORT="$5" KUBECACHEDIR="$tmp/kubecache"
+
+step() { printf '%3ds  %s\n' "$SECONDS" "$*"; }
+kc() { "$obp_kube" kubectl "$@"; }
+your_kubeconfig() { cksum "$HOME/.kube/config" 2>/dev/null; }
+
+# task <name> <namespace>
+task() {
+  kc apply -n "$2" -f - >/dev/null <<EOF
+apiVersion: obp.io/v1alpha1
+kind: AgentRole
+metadata: {name: stub}
+spec: {runtime: claude}
+---
+apiVersion: obp.io/v1alpha1
+kind: Task
+metadata: {name: $1}
+spec: {role: stub, prompt: "do $1"}
+EOF
+}
+# pod <task> <namespace> <jsonpath>
+pod() { kc get pod "$1-agent" -n "$2" -o jsonpath="$3" 2>/dev/null; }
+idle='{.status.conditions[?(@.type=="obp.io/Idle")].reason}'
+ended='{.status.containerStatuses[0].state.terminated.reason}'
+
+# "session uid" of each agent on a server; agents <server>
+agents() {
+  on "$1" list-panes -a -F '#{session_name} #{@obp_uid}' | grep ' .' | sort
+}
+panes() {
+  on "$1" list-panes -a -F '#{pane_id} #{pane_pid} #{@obp_uid}' |
+    grep ' .* .' | sort
+}
+# opened <task> <namespace> <server> <session>
+opened() {
+  local uid
+  uid="$(pod "$1" "$2" '{.metadata.uid}')"
+  [ -n "$uid" ] && agents "$3" | grep -Fx "$4 $uid"
+}
+running() { [ "$(pod "$1" "$2" '{.status.phase}')" = Running ]; }
+# Every address the cluster listens on, one per line.
+listening() {
+  lsof -nP -a -p "$(ours | paste -sd , -)" -iTCP -sTCP:LISTEN -Fn |
+    sed -n 's/^n//p'
+}
+
+before="$(your_kubeconfig)"
+KUBECONFIG=/nonexistent/config
+export KUBECONFIG
+
+step "1. up needs a session, and stays on this machine"
+run up
+check "up without -s" is "$code" 2
+check "starts nothing" never test -e "$tmp/st"
+run up -d -S "$tmp/a" -s local/demo
+check "up" is "$code" 0
+[ "$code" -eq 0 ] || finish e2e
+check "both services run" serve a
+check "six programs listen" is "$(listening | wc -l | tr -d ' ')" 6
+check "on loopback only" is "$(listening | grep -vc '^127\.0\.0\.1:')" 0
+check "your kubeconfig is as it was" is "$(your_kubeconfig)" "$before"
+check "obp-kube kubectl reaches the cluster" kc get namespace local-demo
+
+step "2. a namespace is a session"
+kc create namespace team >/dev/null
+task one local-demo
+task two team
+check "a Task opens in its session" \
+  eventually opened one local-demo a local/demo
+check "another namespace in its own" eventually opened two team a team
+check "both run" eventually running one local-demo
+check "both run" eventually running two team
+
+step "3. one server, many sessions"
+run up -d -S "$tmp/b" -s work
+check "a second server is refused" is "$code" 1
+check "and says where the cluster is" says "tmux -S $tmp/a"
+run up -d -S "$tmp/a" -s more
+check "a session is added" on a has-session -t '=more'
+
+step "4. agents outlive down and up"
+kept="$(panes a)"
+run down
+check "down counts them" says 'Agents still working: 2'
+check "down stops the cluster" never kc get --raw /readyz
+check "down leaves the agents" is "$(panes a)" "$kept"
+run up -d -S "$tmp/a" -s local/demo
+check "up again" is "$code" 0
+sleep 5
+check "the same panes, none new" is "$(panes a)" "$kept"
+check "they run" is "$(running one local-demo && running two team && echo y)" y
+
+step "5. an agent lost meanwhile is ended"
+run down
+lost="$(panes a | grep "$(agents a | sed -n 's/^team //p')")"
+on a kill-pane -t "${lost%% *}"
+kept="$(panes a)"
+run up -d -S "$tmp/a" -s local/demo
+reads_ended() { [ "$(pod two team "$idle")" = Ended ]; }
+check "its pod reads Ended" eventually reads_ended
+check "because its pane was lost" is "$(pod two team "$ended")" PaneLost
+sleep 3
+check "no window opened" is "$(panes a)" "$kept"
+check "the other one runs" running one local-demo
+
+step "6. up brings the real services back"
+kill -9 "$(on a list-panes -t '=obp-system:node' -F '#{pane_pid}')"
+check "the node is gone" eventually never serve a
+run up -d -S "$tmp/a" -s local/demo
+check "the node is back" serve a
+for id in $(on a list-windows -t '=obp-system' -F '#{window_id}'); do
+  on a respawn-window -k -t "$id" /bin/sh
+done
+check "shells took their place" never serve a
+run up -d -S "$tmp/a" -s local/demo
+check "both are back" serve a
+check "the agent never noticed" is "$(panes a)" "$kept"
+
+step "7. another server takes over"
+run down
+run up -d -S "$tmp/b" -s local/demo
+check "up on a second server" is "$code" 0
+check "the agent left behind is named" says 'local-demo/one-agent on node'
+task three local-demo
+check "a new Task opens there" eventually opened three local-demo b local/demo
+check "and not here" is "$(panes a)" "$kept"
+on b new-window -d -t '=local/demo:' "env >'$tmp/env.part' &&
+  mv '$tmp/env.part' '$tmp/env'"
+check "a pane there" eventually test -e "$tmp/env"
+check "knows nothing of the cluster" never \
+  grep -E '^(KUBECONFIG|KWOK_WORKDIR)=' "$tmp/env"
+run down
+run up -d -S "$tmp/a" -s local/demo
+sleep 3
+check "back on the first, its agent is found" is "$(panes a)" "$kept"
+check "and runs" running one local-demo
+
+step "8. nothing is left"
+run down
+kill_servers
+check "no program" eventually never ours
+run
+check "plain obp-kube says what to do" says 'run obp-kube up'
+check "your kubeconfig is as it was" is "$(your_kubeconfig)" "$before"
+step "done"
+finish e2e

@@ -33,6 +33,12 @@ The programs land in `bin/`. `make test` runs the API tests against a real
 kube-apiserver and etcd from envtest; without `KUBEBUILDER_ASSETS`, a bare
 `go test` skips them.
 
+    > make e2e
+
+This one starts a real cluster, with a `claude` that only prints, and takes it
+through every promise of the next section in about a minute and a half. It has
+its own state, ports and tmux servers, so yours can stay up.
+
 -------------------------------------------------------------------------------
 CLUSTER
 -------------------------------------------------------------------------------

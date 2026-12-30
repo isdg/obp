@@ -77,7 +77,7 @@ Anything that acts on an agent goes through `pods/exec`, so RBAC and audit apply
 
 | Command | Effect |
 |---|---|
-| `obp:approve [N]` | select menu option N (default 1), only if the menu is still showing |
+| `obp:approve [N]` | select menu option N (default: the highlighted one), only if the menu is still showing |
 | `obp:cancel` | send Escape to the prompt |
 | `obp:interrupt` | interrupt the running turn |
 | `obp:send <text>` | type a single-line message and submit it |
