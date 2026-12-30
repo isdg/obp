@@ -15,7 +15,14 @@
         default = pkgs.rustPlatform.buildRustPackage {
           pname = "obp";
           inherit (crate.package) version;
-          src = ./.;
+          src = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./Cargo.toml
+              ./Cargo.lock
+              ./crates
+            ];
+          };
           cargoLock.lockFile = ./Cargo.lock;
           cargoBuildFlags = [ "-p" "obp" ];
           cargoTestFlags = [ "-p" "obp" ];
