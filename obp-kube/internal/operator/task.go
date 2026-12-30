@@ -3,6 +3,7 @@ package operator
 
 import (
 	"context"
+	"time"
 
 	v1 "github.com/isdg/obp/obp-kube/api/v1alpha1"
 	corev1 "k8s.io/api/core/v1"
@@ -69,7 +70,19 @@ func (r *TaskReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 		setScheduled(&task, metav1.ConditionFalse, reason.name, reason.message)
 		return r.patchStatus(ctx, &task, base)
 	}
-	if err := r.Create(ctx, pod, FieldOwner); err != nil && !apierrors.IsAlreadyExists(err) {
+	if err := r.Create(ctx, pod, FieldOwner); apierrors.IsAlreadyExists(err) {
+		var old corev1.Pod
+		if err := r.Get(ctx, client.ObjectKeyFromObject(pod), &old); client.IgnoreNotFound(err) != nil {
+			return ctrl.Result{}, err
+		}
+		if !metav1.IsControlledBy(&old, &task) {
+			setScheduled(&task, metav1.ConditionFalse, "PodNameTaken", "pod "+pod.Name+" is not this Task's, perhaps an earlier one's that is still ending")
+			if result, err := r.patchStatus(ctx, &task, base); err != nil || !result.IsZero() {
+				return result, err
+			}
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
+	} else if err != nil {
 		return ctrl.Result{}, err
 	}
 	task.Status.Phase = v1.PhaseImplementing

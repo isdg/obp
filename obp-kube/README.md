@@ -240,8 +240,9 @@ its session id. The Task moves to `Implementing` with `Scheduled=True`.
 
 When its AgentRole or Workspace is missing, a Task stays `Pending` with
 `Scheduled=False` and the reason, and is scheduled as soon as the missing
-object is created. There is no worktree isolation yet: the agent works in the
-Workspace's repo, and Claude Code's own permission prompts still apply.
+object is created. So does one whose name an earlier Task had, until that
+one's agent has ended. There is no worktree isolation yet: the agent works in
+the Workspace's repo, and Claude Code's own permission prompts still apply.
 
 `--leader-elect` takes a Lease so only one operator reconciles; the metrics
 endpoint is off unless `--metrics-bind-address` is set. Like the node, the

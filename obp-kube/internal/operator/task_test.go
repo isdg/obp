@@ -170,6 +170,56 @@ func TestATaskGetsItsAgentPod(t *testing.T) {
 	}
 }
 
+// The API server of these tests collects no garbage, so the pod of a deleted
+// Task stays until the test removes it, as one does whose agent is ending.
+func TestATaskMadeAgainWaitsForItsOwnPod(t *testing.T) {
+	if c == nil {
+		t.Skip("no API server")
+	}
+	ctx := context.Background()
+	ns := withNamespace(t, "again")
+	if err := c.Create(ctx, &v1.AgentRole{ObjectMeta: metav1.ObjectMeta{Name: "implementer", Namespace: ns}}); err != nil {
+		t.Fatal(err)
+	}
+	fresh := func() *v1.Task {
+		return &v1.Task{ObjectMeta: metav1.ObjectMeta{Name: "same", Namespace: ns}, Spec: v1.TaskSpec{Prompt: "p", Role: "implementer"}}
+	}
+	first, second := fresh(), fresh()
+	key := client.ObjectKeyFromObject(first)
+	var pod corev1.Pod
+	podOf := func(task *v1.Task) bool {
+		return c.Get(ctx, client.ObjectKey{Namespace: ns, Name: "same-agent"}, &pod) == nil && metav1.IsControlledBy(&pod, task)
+	}
+	if err := c.Create(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if !eventually(t, func() bool { return podOf(first) }) {
+		t.Fatal("no pod for the first Task")
+	}
+	if err := c.Delete(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Create(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	var got v1.Task
+	waits := eventually(t, func() bool {
+		cond := meta.FindStatusCondition(got.Status.Conditions, CondScheduled)
+		return c.Get(ctx, key, &got) == nil && cond != nil && cond.Reason == "PodNameTaken"
+	})
+	if !waits || got.Status.Phase != v1.PhasePending {
+		t.Fatalf("want Pending with PodNameTaken, got %q %+v", got.Status.Phase, got.Status.Conditions)
+	}
+	if err := c.Delete(ctx, &pod, client.GracePeriodSeconds(0)); err != nil {
+		t.Fatal(err)
+	}
+	if !eventually(t, func() bool {
+		return podOf(second) && c.Get(ctx, key, &got) == nil && got.Status.Phase == v1.PhaseImplementing
+	}) {
+		t.Fatalf("no pod for the second Task: %q", got.Status.Phase)
+	}
+}
+
 func TestATaskWaitsForItsRoleAndIsScheduledWhenItAppears(t *testing.T) {
 	if c == nil {
 		t.Skip("no API server")
