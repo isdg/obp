@@ -123,10 +123,13 @@ case "$*" in
   cat "$STUBS/lease" || date -u +%Y-%m-%dT%H:%M:%S.5Z ;;
 *" get pods "*) cat "$STUBS/pods" ;;
 *" get namespace "*) cat "$STUBS/namespaces/$5" ;;
+*" create namespace late")
+  echo "late $(cat "$STUBS/late")" >"$STUBS/namespaces/late"
+  echo 'namespaces "late" already exists' >&3 && exit 1 ;;
 *" --dry-run="*) echo "namespace $5" ;;
 *" annotate "*) cat && echo "annotated $7" ;;
 *" create -f -") sed 's/^/created: /' >>"$LOG" ;;
-esac 2>/dev/null
+esac 3>&2 2>/dev/null
 exit 0
 EOF
 
@@ -318,6 +321,17 @@ echo 'team-x ' >"$STUBS/namespaces/team-x"
 run up -d -S "$tmp/a" -s team/x
 check "a namespace without a note is its namesake's" \
   says "belongs to tmux session 'team-x'"
+
+# --- someone else is a moment faster
+echo '' >"$STUBS/late"
+on a new-session -d -s late
+run up -d -S "$tmp/a" -s late
+check "a namespace and a session made meanwhile are shared" is "$code" 0
+rm "$STUBS/namespaces/late"
+echo other/late >"$STUBS/late"
+run up -d -S "$tmp/a" -s late
+check "unless the namespace is for another session" \
+  says "belongs to tmux session 'other/late'"
 
 # --- nodes and agents of another server
 printf 'node/tmux-old\nnode/%s\n' "$(node_name_of "$tmp/a")" >"$STUBS/nodes"

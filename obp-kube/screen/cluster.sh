@@ -331,18 +331,33 @@ refuse_foreign_namespace() {
       "so '$session' needs another name"
 }
 
+# Someone else may make the namespace or the session at the same moment, such
+# as the node for a Task that waited: created first, and checked afterwards.
 make_namespace() {
+  local error
   if [ -z "$(read_namespace "$namespace")" ]; then
-    if [ "$namespace" = "$session" ]; then
-      kc create namespace "$namespace" >/dev/null
-    else
-      kc create namespace "$namespace" --dry-run=client -o yaml |
-        kc annotate --local -f - "obp.io/session=$session" -o yaml |
-        kc create -f - >/dev/null
-    fi
+    error="$(create_namespace 2>&1 >/dev/null)" ||
+      [ -n "$(read_namespace "$namespace")" ] || die "$error"
+    refuse_foreign_namespace
   fi
   kc config set-context kwok-obp --namespace "$namespace" >/dev/null
   kc config use-context kwok-obp >/dev/null
+}
+
+create_namespace() {
+  if [ "$namespace" = "$session" ]; then
+    kc create namespace "$namespace"
+  else
+    kc create namespace "$namespace" --dry-run=client -o yaml |
+      kc annotate --local -f - "obp.io/session=$session" -o yaml |
+      kc create -f -
+  fi
+}
+
+make_session() {
+  local error
+  error="$(tm "$socket" new-session -d -s "$session" 2>&1)" ||
+    tm "$socket" -N has-session -t "=$session" 2>/dev/null || die "$error"
 }
 
 # A node from an earlier up on another server looks ready for minutes, and a
@@ -551,8 +566,7 @@ up() {
   schedule_here_only
   start_services
   make_namespace
-  tm "$socket" -N has-session -t "=$session" 2>/dev/null ||
-    tm "$socket" new-session -d -s "$session"
+  make_session
   warn_stranded
   unlock
   land
