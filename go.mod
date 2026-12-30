@@ -1,4 +1,4 @@
-module github.com/isdg/o5srm
+module github.com/isdg/o1p
 
 go 1.27.1
 

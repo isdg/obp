@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/isdg/o5srm/internal/contract"
-	"github.com/isdg/o5srm/internal/helper"
+	"github.com/isdg/o1p/internal/contract"
+	"github.com/isdg/o1p/internal/helper"
 	vknode "github.com/virtual-kubelet/virtual-kubelet/node"
 	"github.com/virtual-kubelet/virtual-kubelet/node/nodeutil"
 	corev1 "k8s.io/api/core/v1"

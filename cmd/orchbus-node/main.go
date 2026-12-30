@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/isdg/o5srm/internal/node"
+	"github.com/isdg/o1p/internal/node"
 )
 
 func main() {

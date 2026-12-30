@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 
-	v1 "github.com/isdg/o5srm/api/v1alpha1"
-	"github.com/isdg/o5srm/internal/operator"
+	v1 "github.com/isdg/o1p/api/v1alpha1"
+	"github.com/isdg/o1p/internal/operator"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/clientcmd"
