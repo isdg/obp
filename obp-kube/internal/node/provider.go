@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,9 +19,7 @@ import (
 	"github.com/virtual-kubelet/virtual-kubelet/log"
 	"github.com/virtual-kubelet/virtual-kubelet/node/api"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/util/wait"
 	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	statsv1alpha1 "k8s.io/kubelet/pkg/apis/stats/v1alpha1"
 )
@@ -39,25 +40,29 @@ type provider struct {
 	nodeIP      string
 	now         func() time.Time
 	followEvery time.Duration
-	retryEvery  time.Duration
 
-	mu     sync.Mutex
-	pods   map[string]*corev1.Pod
-	notify func(*corev1.Pod)
+	// tmux is held while a pane is opened or killed: a pod deleted while it
+	// waits must not get its agent afterwards.
+	tmux sync.Mutex
+
+	mu sync.Mutex
+	// pods have a pane; waiting ones are accepted and have none yet.
+	pods, waiting map[string]*corev1.Pod
+	notify        func(*corev1.Pod)
 }
 
 func newProvider(h helper.Caller, core corev1client.NamespacesGetter, nodeIP string) *provider {
 	return &provider{
 		helper: h, core: core, nodeIP: nodeIP, now: time.Now,
-		followEvery: time.Second, retryEvery: time.Second,
-		pods: map[string]*corev1.Pod{},
+		followEvery: time.Second,
+		pods:        map[string]*corev1.Pod{}, waiting: map[string]*corev1.Pod{},
 	}
 }
 
 func key(ns, name string) string { return ns + "/" + name }
 
 // spawnRequest maps a pod onto a pane: command+args when a command is given, otherwise
-// the image names the agent runtime and args follow it. CreatePod adds the session.
+// the image names the agent runtime and args follow it. start adds the session.
 func spawnRequest(pod *corev1.Pod) (helper.SpawnRequest, error) {
 	if len(pod.Spec.Containers) != 1 {
 		return helper.SpawnRequest{}, fmt.Errorf("an agent pod has exactly one container, got %d", len(pod.Spec.Containers))
@@ -83,79 +88,132 @@ func spawnRequest(pod *corev1.Pod) (helper.SpawnRequest, error) {
 	return helper.SpawnRequest{UID: string(pod.UID), Name: pod.Name, Cwd: cwd, Argv: argv, Env: env}, nil
 }
 
-// CreatePod opens pod's pane, or finds it again after a node restart. An agent
-// that was running and has no pane is gone: it is reported, never restarted.
+// CreatePod accepts pod and opens its pane, now or on a later try. It returns
+// only what can never work: Virtual Kubelet fails such a pod for good.
 func (p *provider) CreatePod(ctx context.Context, pod *corev1.Pod) error {
+	if _, err := spawnRequest(pod); err != nil {
+		return err
+	}
+	k := key(pod.Namespace, pod.Name)
+	p.mu.Lock()
+	p.waiting[k] = pod.DeepCopy()
+	p.mu.Unlock()
+	p.open(ctx, k)
+	return nil
+}
+
+// open gives the waiting pod k its pane. When that fails the pod says why and
+// keeps waiting.
+func (p *provider) open(ctx context.Context, k string) {
+	p.tmux.Lock()
+	defer p.tmux.Unlock()
+	p.mu.Lock()
+	pod := p.waiting[k]
+	p.mu.Unlock()
+	if pod == nil {
+		return
+	}
+	next, err := p.start(ctx, pod)
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil {
+		next = p.notOpen(pod, err)
+	}
+	p.mu.Lock()
+	if err != nil {
+		p.waiting[k] = next
+	} else {
+		delete(p.waiting, k)
+		if next.Status.Phase == corev1.PodRunning {
+			p.pods[k] = next
+		}
+	}
+	p.mu.Unlock()
+	if !reflect.DeepEqual(next.Status, pod.Status) {
+		if err != nil {
+			log.G(ctx).WithError(err).Warnf("%s has no pane yet, trying again", k)
+		}
+		p.publish(next)
+	}
+}
+
+// openWaiting tries every waiting pod again.
+func (p *provider) openWaiting(ctx context.Context) {
+	p.mu.Lock()
+	keys := slices.Collect(maps.Keys(p.waiting))
+	p.mu.Unlock()
+	for _, k := range keys {
+		p.open(ctx, k)
+	}
+}
+
+// start opens pod's pane, or finds it again after a node restart. An agent
+// that was running and has no pane is gone: it is reported, never restarted.
+func (p *provider) start(ctx context.Context, pod *corev1.Pod) (*corev1.Pod, error) {
 	req, err := spawnRequest(pod)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	pane, err := p.livePane(ctx, req.UID)
+	if pod.Status.Phase == corev1.PodRunning {
+		pane, err := p.livePane(ctx, req.UID)
+		if err != nil {
+			return nil, err
+		}
+		if pane == "" {
+			return p.terminated(pod, "PaneLost"), nil
+		}
+		return p.running(pod, pane), nil
+	}
+	if req.Session, err = p.session(ctx, pod.Namespace); err != nil {
+		return nil, err
+	}
+	pane, err := helper.Spawn(ctx, p.helper, req)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if pane == "" && pod.Status.Phase == corev1.PodRunning {
-		p.publish(p.terminated(pod, "PaneLost"))
-		return nil
-	}
-	if pane == "" {
-		if req.Session, err = p.session(ctx, pod.Namespace); err != nil {
-			return err
-		}
-		if pane, err = helper.Spawn(ctx, p.helper, req); err != nil {
-			return err
-		}
-	}
-	running := p.running(pod, pane)
-	p.mu.Lock()
-	p.pods[key(pod.Namespace, pod.Name)] = running
-	p.mu.Unlock()
-	p.publish(running)
-	return nil
+	return p.running(pod, pane), nil
 }
 
 // livePane is the pane running uid, or "" when there is none.
 func (p *provider) livePane(ctx context.Context, uid string) (string, error) {
-	var pane string
-	err := p.retry(ctx, "listing panes", func() error {
-		panes, err := helper.ListPanes(ctx, p.helper)
-		for _, pn := range panes {
-			if pn.UID == uid {
-				pane = pn.Pane
-			}
+	panes, err := helper.ListPanes(ctx, p.helper)
+	for _, pn := range panes {
+		if pn.UID == uid {
+			return pn.Pane, err
 		}
-		return err
-	})
-	return pane, err
+	}
+	return "", err
 }
 
 // session is the tmux session namespace maps to: its annotation, else its name.
 func (p *provider) session(ctx context.Context, namespace string) (string, error) {
-	name := namespace
-	err := p.retry(ctx, "reading namespace "+namespace, func() error {
-		ns, err := p.core.Namespaces().Get(ctx, namespace, metav1.GetOptions{})
-		if err == nil && ns.Annotations[contract.AnnSession] != "" {
-			name = ns.Annotations[contract.AnnSession]
-		}
-		return err
-	})
-	return name, err
+	ns, err := p.core.Namespaces().Get(ctx, namespace, metav1.GetOptions{})
+	if err != nil {
+		return "", err
+	}
+	if name := ns.Annotations[contract.AnnSession]; name != "" {
+		return name, nil
+	}
+	return namespace, nil
 }
 
-// retry repeats read until it succeeds or ctx ends: Virtual Kubelet fails a pod
-// for good on any error from CreatePod, so a hiccup must not reach it. Only a
-// missing object is returned: waiting would not bring it back.
-func (p *provider) retry(ctx context.Context, what string, read func() error) error {
-	return wait.PollUntilContextCancel(ctx, p.retryEvery, true, func(ctx context.Context) (bool, error) {
-		err := read()
-		if apierrors.IsNotFound(err) {
-			return false, err
-		}
-		if err != nil {
-			log.G(ctx).WithError(err).Warnf("%s failed, retrying", what)
-		}
-		return err == nil, nil
-	})
+// notOpen is pod with the reason it has no pane yet. An agent that ran before
+// the node restarted stays Running until its pane is known to be gone.
+func (p *provider) notOpen(pod *corev1.Pod, why error) *corev1.Pod {
+	out := pod.DeepCopy()
+	if out.Status.Phase == corev1.PodRunning {
+		return out
+	}
+	c := out.Spec.Containers[0]
+	out.Status.Phase = corev1.PodPending
+	out.Status.ContainerStatuses = []corev1.ContainerStatus{{
+		Name: c.Name, Image: c.Image, Started: ptr(false),
+		State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{
+			Reason: "PaneNotOpen", Message: why.Error(),
+		}},
+	}}
+	return out
 }
 
 func (p *provider) running(pod *corev1.Pod, pane string) *corev1.Pod {
@@ -218,11 +276,20 @@ func (p *provider) terminated(pod *corev1.Pod, reason string) *corev1.Pod {
 func (p *provider) UpdatePod(context.Context, *corev1.Pod) error { return nil }
 
 func (p *provider) DeletePod(ctx context.Context, pod *corev1.Pod) error {
+	k := key(pod.Namespace, pod.Name)
+	p.tmux.Lock()
+	defer p.tmux.Unlock()
+	p.mu.Lock()
+	// Never opened from here on, but known until the kill has worked.
+	if pod, ok := p.waiting[k]; ok {
+		delete(p.waiting, k)
+		p.pods[k] = pod
+	}
+	p.mu.Unlock()
 	if err := helper.Kill(ctx, p.helper, string(pod.UID)); err != nil {
 		return err
 	}
 	p.mu.Lock()
-	k := key(pod.Namespace, pod.Name)
 	known := p.pods[k]
 	delete(p.pods, k)
 	p.mu.Unlock()
@@ -236,11 +303,12 @@ func (p *provider) DeletePod(ctx context.Context, pod *corev1.Pod) error {
 func (p *provider) GetPod(_ context.Context, ns, name string) (*corev1.Pod, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	pod, ok := p.pods[key(ns, name)]
-	if !ok {
-		return nil, errdefs.NotFoundf("pod %s/%s is not on this node", ns, name)
+	for _, known := range []map[string]*corev1.Pod{p.pods, p.waiting} {
+		if pod, ok := known[key(ns, name)]; ok {
+			return pod.DeepCopy(), nil
+		}
 	}
-	return pod.DeepCopy(), nil
+	return nil, errdefs.NotFoundf("pod %s/%s is not on this node", ns, name)
 }
 
 func (p *provider) GetPodStatus(ctx context.Context, ns, name string) (*corev1.PodStatus, error) {
@@ -254,9 +322,11 @@ func (p *provider) GetPodStatus(ctx context.Context, ns, name string) (*corev1.P
 func (p *provider) GetPods(context.Context) ([]*corev1.Pod, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	out := make([]*corev1.Pod, 0, len(p.pods))
-	for _, pod := range p.pods {
-		out = append(out, pod.DeepCopy())
+	out := make([]*corev1.Pod, 0, len(p.pods)+len(p.waiting))
+	for _, known := range []map[string]*corev1.Pod{p.pods, p.waiting} {
+		for _, pod := range known {
+			out = append(out, pod.DeepCopy())
+		}
 	}
 	return out, nil
 }
@@ -287,6 +357,7 @@ func (p *provider) watch(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 			_ = p.sync(ctx)
+			p.openWaiting(ctx)
 		}
 	}
 }

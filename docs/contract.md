@@ -59,6 +59,7 @@ Written back by the node:
 | annotations `obp.io/cost-usd`, `obp.io/ctx-pct` | spend and context-window fill |
 | annotation `obp.io/pane` | tmux pane id, display only |
 | condition `obp.io/Idle` | `True` at the prompt with the turn finished |
+| container state | `waiting`, reason `PaneNotOpen`, while the pane can't be opened; the message says why and the node tries again every two seconds |
 | container state | `terminated` once the pane or process is gone, including after delete; reason `PaneClosed`, `PaneLost` (it went while no node ran) or `Killed` (the pod was deleted) |
 
 Every `obp.io/*` condition carries the raw agent state as its reason: `Approve`, `Input`,

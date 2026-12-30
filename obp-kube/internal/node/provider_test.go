@@ -139,7 +139,6 @@ func newTestProvider(f *fakeTmux) (*provider, *[]*corev1.Pod) {
 
 func newTestProviderOn(f *fakeTmux, client kubernetes.Interface) (*provider, *[]*corev1.Pod) {
 	p := newProvider(f, client.CoreV1(), "127.0.0.1")
-	p.retryEvery = time.Millisecond
 	p.now = func() time.Time { return time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC) }
 	var seen []*corev1.Pod
 	p.notify = func(pod *corev1.Pod) { seen = append(seen, pod) }
@@ -273,38 +272,106 @@ func TestAnEndedAgentNoLongerShowsAState(t *testing.T) {
 	}
 }
 
-func TestAHiccupWhileListingPanesNeverReachesTheKubelet(t *testing.T) {
-	for name, pod := range map[string]*corev1.Pod{"a new agent": agentPod("u1"), "a live agent": startedPod("u1")} {
-		f := newFakeTmux()
-		if pod.Status.Phase == corev1.PodRunning {
-			f.panes["u1"] = helper.SpawnRequest{UID: "u1"}
+func waitingReason(pod *corev1.Pod) string {
+	for _, cs := range pod.Status.ContainerStatuses {
+		if cs.State.Waiting != nil {
+			return cs.State.Waiting.Reason + ": " + cs.State.Waiting.Message
 		}
-		f.failing = map[string]int{"list-panes": 3}
-		p, _ := newTestProvider(f)
-		if err := p.CreatePod(context.Background(), pod); err != nil {
-			t.Errorf("%s: %v", name, err)
-			continue
-		}
-		got, err := p.GetPod(context.Background(), pod.Namespace, pod.Name)
-		if err != nil || got.Status.Phase != corev1.PodRunning {
-			t.Errorf("%s: %v %+v", name, err, got)
-		}
+	}
+	return ""
+}
+
+func TestAFailedSpawnIsTriedAgainAndSaysWhy(t *testing.T) {
+	f := newFakeTmux()
+	f.failing = map[string]int{"spawn": 2}
+	p, seen := newTestProvider(f)
+	if err := p.CreatePod(context.Background(), agentPod("u1")); err != nil {
+		t.Fatalf("Virtual Kubelet would fail the pod for good: %v", err)
+	}
+	last := (*seen)[len(*seen)-1]
+	if last.Status.Phase != corev1.PodPending || waitingReason(last) != "PaneNotOpen: spawn: tmux is busy" {
+		t.Errorf("status: %+v", last.Status)
+	}
+	p.openWaiting(context.Background())
+	if len(*seen) != 1 {
+		t.Error("the same reason was published twice")
+	}
+	p.openWaiting(context.Background())
+	last = (*seen)[len(*seen)-1]
+	if f.spawns != 1 || last.Status.Phase != corev1.PodRunning || waitingReason(last) != "" {
+		t.Errorf("spawns %d, status %+v", f.spawns, last.Status)
+	}
+	p.openWaiting(context.Background())
+	if len(*seen) != 2 {
+		t.Error("an open pod was opened again")
 	}
 }
 
-func TestWhatCannotWorkIsReturnedAtOnce(t *testing.T) {
+func TestALiveAgentIsNotWrittenOffWhileItsPaneCannotBeListed(t *testing.T) {
 	f := newFakeTmux()
-	f.failing = map[string]int{"list-panes": 1 << 30}
+	f.panes["u1"] = helper.SpawnRequest{UID: "u1"}
+	f.failing = map[string]int{"list-panes": 1}
+	p, seen := newTestProvider(f)
+	if err := p.CreatePod(context.Background(), startedPod("u1")); err != nil {
+		t.Fatal(err)
+	}
+	if len(*seen) != 0 {
+		t.Errorf("published before its pane was looked up: %+v", (*seen)[0].Status)
+	}
+	if known, err := p.GetPod(context.Background(), "platform", "worker-u1"); err != nil || known.Status.Phase != corev1.PodRunning {
+		t.Errorf("%v %+v", err, known)
+	}
+	p.openWaiting(context.Background())
+	if len(*seen) != 1 || (*seen)[0].Status.Phase != corev1.PodRunning || f.spawns != 0 {
+		t.Errorf("spawns %d, seen %+v", f.spawns, *seen)
+	}
+}
+
+func TestAPodDeletedWhileItWaitsIsNeverOpened(t *testing.T) {
+	f := newFakeTmux()
+	f.failing = map[string]int{"spawn": 1, "kill": 1}
 	p, _ := newTestProvider(f)
+	_ = p.CreatePod(context.Background(), agentPod("u1"))
+	if err := p.DeletePod(context.Background(), agentPod("u1")); err == nil {
+		t.Fatal("a failed kill must be reported")
+	}
+	p.openWaiting(context.Background())
+	if f.spawns != 0 {
+		t.Error("a deleted pod got its agent")
+	}
+	if _, err := p.GetPod(context.Background(), "platform", "worker-u1"); err != nil {
+		t.Errorf("forgotten before the kill worked: %v", err)
+	}
+	if err := p.DeletePod(context.Background(), agentPod("u1")); err != nil {
+		t.Fatal(err)
+	}
+	if pods, _ := p.GetPods(context.Background()); len(pods) != 0 {
+		t.Errorf("still known: %v", pods)
+	}
+}
+
+func TestOneStuckPodHoldsNobodyUp(t *testing.T) {
+	f := newFakeTmux()
+	client := fake.NewClientset(namespace("platform", nil))
+	p, _ := newTestProviderOn(f, client)
+	stuck := agentPod("u1")
+	stuck.Namespace = "missing"
+	_ = p.CreatePod(context.Background(), stuck)
+	_ = p.CreatePod(context.Background(), agentPod("u2"))
+	if _, ok := f.panes["u2"]; !ok || f.spawns != 1 {
+		t.Errorf("spawns %d, panes %v", f.spawns, f.panes)
+	}
+}
+
+func TestWhatCannotWorkIsReturned(t *testing.T) {
+	p, _ := newTestProvider(newFakeTmux())
 	two := agentPod("u1")
 	two.Spec.Containers = append(two.Spec.Containers, corev1.Container{Name: "b"})
 	if err := p.CreatePod(context.Background(), two); err == nil {
 		t.Error("two containers must be rejected")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := p.CreatePod(ctx, agentPod("u2")); err == nil {
-		t.Error("a node that shuts down must stop retrying")
+	if pods, _ := p.GetPods(context.Background()); len(pods) != 0 {
+		t.Errorf("a rejected pod is on the node: %v", pods)
 	}
 }
 
@@ -336,16 +403,15 @@ func TestAnAgentWaitsUntilItsNamespaceCanBeRead(t *testing.T) {
 	if err := p.CreatePod(context.Background(), agentPod("u1")); err != nil {
 		t.Fatal(err)
 	}
+	for range 2 {
+		p.openWaiting(context.Background())
+	}
+	if f.spawns != 0 {
+		t.Fatalf("opened in session %q before the namespace was read", f.panes["u1"].Session)
+	}
+	p.openWaiting(context.Background())
 	if got := f.panes["u1"].Session; f.spawns != 1 || got != "local/obs" {
 		t.Errorf("spawns %d, session %q", f.spawns, got)
-	}
-}
-
-func TestAnAgentOfAMissingNamespaceIsRefused(t *testing.T) {
-	f := newFakeTmux()
-	p, _ := newTestProviderOn(f, fake.NewClientset())
-	if err := p.CreatePod(context.Background(), agentPod("u1")); err == nil || f.spawns != 0 {
-		t.Errorf("err %v, spawns %d", err, f.spawns)
 	}
 }
 

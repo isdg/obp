@@ -188,6 +188,8 @@ command, the image names the agent runtime (`claude`) and args follow it. The
 turns its pod `Succeeded` with reason `PaneClosed`; a deleted pod's pane is
 killed and it reports `Killed`. A node that restarts finds its panes again; an
 agent whose pane went meanwhile reports `PaneLost` and is not started again.
+A pane that can't be opened leaves its pod waiting, with the reason as its
+message, and the node tries again every two seconds.
 
 Every two seconds the node reads each agent's screen and sets the
 `obp.io/AwaitingApproval`, `obp.io/AwaitingInput` and `obp.io/Idle` pod
