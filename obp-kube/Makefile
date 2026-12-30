@@ -5,8 +5,7 @@ ENVTEST_K8S_VERSION ?= 1.36.x
 
 .PHONY: build test e2e vet generate manifests verify envtest-assets
 build:
-	go build -o bin/obp-node ./cmd/obp-node
-	go build -o bin/obp-operator ./cmd/obp-operator
+	go build -o bin/ ./cmd/...
 generate:
 	go tool controller-gen object paths=./api/...
 manifests:
