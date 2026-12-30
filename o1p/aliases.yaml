@@ -1,0 +1,7 @@
+aliases:
+  ag: "pods orchbus.io/agent=true"
+  agents: ag
+  tk: orchbus.io/v1alpha1/tasks
+  ap: orchbus.io/v1alpha1/approvals
+  ar: orchbus.io/v1alpha1/agentroles
+  ws: orchbus.io/v1alpha1/workspaces
