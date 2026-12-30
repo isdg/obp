@@ -380,12 +380,16 @@ whole() {
   [ "$code" = 0 ] && serve a && [ "$(components)" = "$all_four" ] &&
     [ "$(cat "$data")" = tasks ] && [ ! -e "$state/kwok/etcd-kept" ]
 }
-for part in kwok.yaml kubeconfig.yaml pki pki/admin.key logs pids; do
+for part in kwok.yaml kubeconfig.yaml pki pki/admin.key logs pids \
+  bin bin/etcd; do
   rm -r "${cluster:?}/$part"
   run up -d -S "$tmp/a" -s work
   check "without $part the cluster is made again" says "which lacks $part"
   check "without $part: whole, with its data" whole
 done
+rm "$cluster/bin/etcd" && ln -s "$tmp/emptied/etcd" "$cluster/bin/etcd"
+run up -d -S "$tmp/a" -s work
+check "a program the cache lost is fetched again" whole
 sed -i.bak '/enable-grpc-gateway/d' "$cluster/kwok.yaml"
 run up -d -S "$tmp/a" -s work
 check "an open etcd is closed" says 'lacks --enable-grpc-gateway=false'

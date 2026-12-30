@@ -191,12 +191,14 @@ EOF
 }
 
 # Names the first thing the cluster lacks, if anything: a file, when its making
-# was cut short, or one of the flags above, when an older obp-kube made it.
-# kwokctl starts such a cluster half, or open.
+# was cut short or the download cache emptied, or one of the flags above, when
+# an older obp-kube made it. kwokctl starts such a cluster half, or open.
 lacks() {
   local part flag
   for part in kwok.yaml kubeconfig.yaml logs pids \
-    pki/ca.crt pki/admin.crt pki/admin.key; do
+    pki/ca.crt pki/admin.crt pki/admin.key \
+    bin/etcd bin/kube-apiserver bin/kube-controller-manager \
+    bin/kube-scheduler; do
     [ -e "$cluster/$part" ] || { echo "$part" && return; }
   done
   while read -r flag; do
