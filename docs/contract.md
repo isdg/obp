@@ -18,6 +18,19 @@ side.
 
 ## 2. Agent pod
 
+Kubernetes maps to tmux:
+
+| Kubernetes | tmux |
+|---|---|
+| Node | server |
+| Namespace | session: the one its annotation `obp.io/session` names, else the one named like the namespace |
+| Pod | window |
+
+A namespace can't hold a slash, so session `local/obs` is namespace
+`local-obs` with `obp.io/session: local/obs`. The value is a tmux session name
+as tmux keeps it: no `.` and no `:`. The node reads it when it opens an agent
+and waits until it can: an agent never opens in the wrong session.
+
 Written by the operator, read by the node.
 
 | Field | Value |

@@ -25,6 +25,10 @@ const (
 	AnnSessionID = "obp.io/session-id"
 )
 
+// AnnSession, on a Namespace, names the tmux session its agents open in when it
+// can't be the namespace's own name, as for local/obs.
+const AnnSession = "obp.io/session"
+
 // EnvPodUID is set in every agent pane so hooks can name their pod (§5).
 const EnvPodUID = "OBP_POD_UID"
 

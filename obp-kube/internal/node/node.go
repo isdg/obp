@@ -86,7 +86,7 @@ func Run(ctx context.Context, cfg Config) error {
 	mux := http.NewServeMux()
 	n, err := nodeutil.NewNode(cfg.NodeName,
 		func(nodeutil.ProviderConfig) (nodeutil.Provider, vknode.NodeProvider, error) {
-			return newProvider(h, host), nil, nil
+			return newProvider(h, client.CoreV1(), host), nil, nil
 		},
 		nodeutil.WithClient(client),
 		func(nc *nodeutil.NodeConfig) error {

@@ -3,17 +3,23 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/isdg/obp/obp-kube/internal/contract"
 	"github.com/isdg/obp/obp-kube/internal/helper"
 	"github.com/virtual-kubelet/virtual-kubelet/errdefs"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
+	clienttesting "k8s.io/client-go/testing"
 )
 
 // fakeTmux plays `obp node`: panes keyed by uid, spawn idempotent like the real helper.
@@ -123,8 +129,16 @@ func agentPod(uid string) *corev1.Pod {
 	}
 }
 
+func namespace(name string, annotations map[string]string) *corev1.Namespace {
+	return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name, Annotations: annotations}}
+}
+
 func newTestProvider(f *fakeTmux) (*provider, *[]*corev1.Pod) {
-	p := newProvider(f, "127.0.0.1")
+	return newTestProviderOn(f, fake.NewClientset(namespace("platform", nil)))
+}
+
+func newTestProviderOn(f *fakeTmux, client kubernetes.Interface) (*provider, *[]*corev1.Pod) {
+	p := newProvider(f, client.CoreV1(), "127.0.0.1")
 	p.retryEvery = time.Millisecond
 	p.now = func() time.Time { return time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC) }
 	var seen []*corev1.Pod
@@ -137,7 +151,7 @@ func TestSpawnRequestFollowsThePodContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fmt.Sprint(r.Argv) != "[claude --model opus]" || r.Cwd != "/wt/u1" || r.Session != "platform" || r.Name != "worker-u1" {
+	if fmt.Sprint(r.Argv) != "[claude --model opus]" || r.Cwd != "/wt/u1" || r.Name != "worker-u1" {
 		t.Errorf("request: %+v", r)
 	}
 	if r.Env[envPodUID] != "u1" || r.Env["A"] != "1" {
@@ -291,6 +305,47 @@ func TestWhatCannotWorkIsReturnedAtOnce(t *testing.T) {
 	cancel()
 	if err := p.CreatePod(ctx, agentPod("u2")); err == nil {
 		t.Error("a node that shuts down must stop retrying")
+	}
+}
+
+func TestANamespaceMapsToItsSession(t *testing.T) {
+	for want, ns := range map[string]*corev1.Namespace{
+		"platform":  namespace("platform", nil),
+		"local/obs": namespace("platform", map[string]string{contract.AnnSession: "local/obs"}),
+	} {
+		f := newFakeTmux()
+		p, _ := newTestProviderOn(f, fake.NewClientset(ns))
+		if err := p.CreatePod(context.Background(), agentPod("u1")); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.panes["u1"].Session; got != want {
+			t.Errorf("session %q, want %q", got, want)
+		}
+	}
+}
+
+func TestAnAgentWaitsUntilItsNamespaceCanBeRead(t *testing.T) {
+	client := fake.NewClientset(namespace("platform", map[string]string{contract.AnnSession: "local/obs"}))
+	failures := 3
+	client.PrependReactor("get", "namespaces", func(clienttesting.Action) (bool, runtime.Object, error) {
+		failures--
+		return failures >= 0, nil, errors.New("connection refused")
+	})
+	f := newFakeTmux()
+	p, _ := newTestProviderOn(f, client)
+	if err := p.CreatePod(context.Background(), agentPod("u1")); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.panes["u1"].Session; f.spawns != 1 || got != "local/obs" {
+		t.Errorf("spawns %d, session %q", f.spawns, got)
+	}
+}
+
+func TestAnAgentOfAMissingNamespaceIsRefused(t *testing.T) {
+	f := newFakeTmux()
+	p, _ := newTestProviderOn(f, fake.NewClientset())
+	if err := p.CreatePod(context.Background(), agentPod("u1")); err == nil || f.spawns != 0 {
+		t.Errorf("err %v, spawns %d", err, f.spawns)
 	}
 }
 

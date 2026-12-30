@@ -16,8 +16,10 @@ import (
 	"github.com/virtual-kubelet/virtual-kubelet/log"
 	"github.com/virtual-kubelet/virtual-kubelet/node/api"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/wait"
+	corev1client "k8s.io/client-go/kubernetes/typed/core/v1"
 	statsv1alpha1 "k8s.io/kubelet/pkg/apis/stats/v1alpha1"
 )
 
@@ -33,6 +35,7 @@ var errNotYet = errors.New("obp-node: not implemented yet")
 // provider runs each pod as one tmux pane, through the obp helper.
 type provider struct {
 	helper      helper.Caller
+	core        corev1client.NamespacesGetter
 	nodeIP      string
 	now         func() time.Time
 	followEvery time.Duration
@@ -43,9 +46,9 @@ type provider struct {
 	notify func(*corev1.Pod)
 }
 
-func newProvider(h helper.Caller, nodeIP string) *provider {
+func newProvider(h helper.Caller, core corev1client.NamespacesGetter, nodeIP string) *provider {
 	return &provider{
-		helper: h, nodeIP: nodeIP, now: time.Now,
+		helper: h, core: core, nodeIP: nodeIP, now: time.Now,
 		followEvery: time.Second, retryEvery: time.Second,
 		pods: map[string]*corev1.Pod{},
 	}
@@ -54,7 +57,7 @@ func newProvider(h helper.Caller, nodeIP string) *provider {
 func key(ns, name string) string { return ns + "/" + name }
 
 // spawnRequest maps a pod onto a pane: command+args when a command is given, otherwise
-// the image names the agent runtime and args follow it.
+// the image names the agent runtime and args follow it. CreatePod adds the session.
 func spawnRequest(pod *corev1.Pod) (helper.SpawnRequest, error) {
 	if len(pod.Spec.Containers) != 1 {
 		return helper.SpawnRequest{}, fmt.Errorf("an agent pod has exactly one container, got %d", len(pod.Spec.Containers))
@@ -77,7 +80,7 @@ func spawnRequest(pod *corev1.Pod) (helper.SpawnRequest, error) {
 	if cwd == "" {
 		cwd, _ = os.UserHomeDir()
 	}
-	return helper.SpawnRequest{UID: string(pod.UID), Session: pod.Namespace, Name: pod.Name, Cwd: cwd, Argv: argv, Env: env}, nil
+	return helper.SpawnRequest{UID: string(pod.UID), Name: pod.Name, Cwd: cwd, Argv: argv, Env: env}, nil
 }
 
 // CreatePod opens pod's pane, or finds it again after a node restart. An agent
@@ -96,6 +99,9 @@ func (p *provider) CreatePod(ctx context.Context, pod *corev1.Pod) error {
 		return nil
 	}
 	if pane == "" {
+		if req.Session, err = p.session(ctx, pod.Namespace); err != nil {
+			return err
+		}
 		if pane, err = helper.Spawn(ctx, p.helper, req); err != nil {
 			return err
 		}
@@ -123,11 +129,28 @@ func (p *provider) livePane(ctx context.Context, uid string) (string, error) {
 	return pane, err
 }
 
+// session is the tmux session namespace maps to: its annotation, else its name.
+func (p *provider) session(ctx context.Context, namespace string) (string, error) {
+	name := namespace
+	err := p.retry(ctx, "reading namespace "+namespace, func() error {
+		ns, err := p.core.Namespaces().Get(ctx, namespace, metav1.GetOptions{})
+		if err == nil && ns.Annotations[contract.AnnSession] != "" {
+			name = ns.Annotations[contract.AnnSession]
+		}
+		return err
+	})
+	return name, err
+}
+
 // retry repeats read until it succeeds or ctx ends: Virtual Kubelet fails a pod
-// for good on any error from CreatePod, so a hiccup must not reach it.
+// for good on any error from CreatePod, so a hiccup must not reach it. Only a
+// missing object is returned: waiting would not bring it back.
 func (p *provider) retry(ctx context.Context, what string, read func() error) error {
 	return wait.PollUntilContextCancel(ctx, p.retryEvery, true, func(ctx context.Context) (bool, error) {
 		err := read()
+		if apierrors.IsNotFound(err) {
+			return false, err
+		}
 		if err != nil {
 			log.G(ctx).WithError(err).Warnf("%s failed, retrying", what)
 		}
