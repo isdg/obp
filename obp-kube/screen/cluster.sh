@@ -621,8 +621,9 @@ stop_everything() {
     stop_service "$at" obp-operator
     [ -n "$(other_cluster "$at")" ] ||
       tm "$at" -N kill-session -t "=$system" 2>/dev/null || true
-    agents="$(tm "$at" -N list-panes -a -F '#{@obp_uid}' 2>/dev/null |
-      grep -c . || true)"
+    agents="$(tm "$at" -N list-panes -a -F \
+      '#{m:env OBP_POD_UID=* *,#{pane_start_command}}' 2>/dev/null |
+      grep -c 1 || true)"
   fi
   stop_control_plane
   rm -f "$record"

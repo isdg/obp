@@ -75,11 +75,12 @@ ended='{.status.containerStatuses[0].state.terminated.reason}'
 
 # "session uid" of each agent on a server; agents <server>
 agents() {
-  on "$1" list-panes -a -F '#{session_name} #{@obp_uid}' | grep ' .' | sort
+  on "$1" list-panes -a -F '#{session_name} #{pane_start_command}' |
+    sed -n -E 's/^([^ ]+) env OBP_POD_UID=([^ ]+) .*/\1 \2/p' | sort
 }
 panes() {
-  on "$1" list-panes -a -F '#{pane_id} #{pane_pid} #{@obp_uid}' |
-    grep ' .* .' | sort
+  on "$1" list-panes -a -F '#{pane_id} #{pane_pid} #{pane_start_command}' |
+    sed -n -E 's/^([^ ]+ [^ ]+) env OBP_POD_UID=([^ ]+) .*/\1 \2/p' | sort
 }
 # opened <task> <namespace> <server> <session>
 opened() {
@@ -195,8 +196,9 @@ settled() {
   pods="$(kc get pods -A -l obp.io/agent --no-headers -o custom-columns=\
 'A:.metadata.namespace,B:.metadata.uid,C:.status.phase' |
     awk -v r="^r$1-" '$1 ~ r { print $1, $2, $3 }' | sort)"
-  panes="$(on a list-panes -a -F '#{session_name} #{@obp_uid} Running' |
-    grep "^r$1-" | sort)"
+  panes="$(on a list-panes -a -F '#{session_name} #{pane_start_command}' |
+    sed -n -E "s/^(r$1-[^ ]+) (env OBP_POD_UID=([^ ]+) )?.*/\1 \3 Running/p" |
+    sort)"
   [ "$(wc -l <<<"$pods" | tr -d ' ')" = 16 ] && [ "$pods" = "$panes" ]
 }
 for round in 1 2; do

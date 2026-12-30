@@ -496,7 +496,8 @@ check "obp-kube kubectl, no flag before a plugin's name" is "$(cat "$log")" \
 of $state/kubeconfig"
 
 # --- down
-on a set-option -p -t '=work:' @obp_uid u1
+on a new-window -d -t '=work:' env OBP_POD_UID=u1 sleep 100
+on a new-window -d -t '=work:' sh -c 'env OBP_POD_UID=u2 sleep 100'
 : >"$log"
 run down
 check "down" is "$code" 0

@@ -187,8 +187,8 @@ NODE
 The node carries the `type=obp-tmux` label and the
 `virtual-kubelet.io/provider=obp:NoSchedule` taint.
 
-Each pod runs as one tmux pane, opened through `obp node spawn` and tagged
-with the pod uid. A pod's command and args are the pane's argv; without a
+Each pod runs as one tmux pane, opened through `obp node spawn` and known by
+the pod uid in its command. A pod's command and args are the pane's argv; without a
 command, the image names the agent runtime (`claude`) and args follow it. The
 `obp.io/worktree` annotation is the working directory. A pane that closes
 turns its pod `Succeeded` with reason `PaneClosed`; a deleted pod's pane is

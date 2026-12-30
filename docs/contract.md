@@ -74,7 +74,11 @@ annotations, which would give the node a second writer on pod metadata.
 A node that restarts finds its agents again by uid. A pod already `Running`
 whose pane is gone ends as `PaneLost`: an agent is started once, never again.
 
-Panes are identified by the pane option `@obp_uid=<pod uid>`, never by window name.
+A pane is identified by the command it was opened with, never by its window
+name or place: `env OBP_POD_UID=<pod uid> <argv...>`. tmux stores that command
+when it creates the pane, as `#{pane_start_command}`, so no hook, move or
+rename can give the uid to another pane. A uid is 1 to 64 letters, digits and
+dashes.
 
 ## 3. Exec verbs
 
@@ -106,7 +110,7 @@ Requests may carry fields a verb does not know; they are ignored.
 | `version` | `{}` | `{"contract": "v0"}` |
 | `spawn` | `{"uid", "session", "name", "cwd", "argv": [..], "env": {..}}` | `{"pane": "%12"}`; the existing pane when `uid` already runs |
 | `kill` | `{"uid"}` | `{"killed": true}`, or `false` when no pane had `uid` |
-| `list-panes` | `{}` | `[{"uid", "pane", "pid", "command"}]`, only panes with `@obp_uid`; an error, never `[]`, when no tmux server answers |
+| `list-panes` | `{}` | `[{"uid", "pane", "pid", "command"}]`, only panes opened by `spawn`; an error, never `[]`, when no tmux server answers |
 | `state` | `{"uid"}` | `{"pane", "state", "question", "tool_use_id", "source"}`; `state` as in §2, `question` empty unless the agent is asking, `tool_use_id` the pending call when the probe names one, `source` `probe` or `screen` (§5) |
 | `approve` | `{"uid", "choice"?, "tool_use_id"?}` | `{"sent": true}`, or `false` when no approval menu is on screen, the probe says the agent is not asking for approval, or `tool_use_id` is not the call it is asking about; `choice` 1-9, default the highlighted option |
 | `cancel`, `interrupt` | `{"uid"}` | `{"sent": true}` |
@@ -124,13 +128,12 @@ of reach.
 `approve` re-reads the screen immediately before sending, so a menu that closed since the caller
 looked never receives a keystroke. `spawn` opens a detached window in
 `session`, creating the session with the agent as its first window when it
-does not exist. It asks for the uid and the session, opens the pane and sets
-`@obp_uid` in one tmux call, which no other client can interrupt. It answers
-once the pane it opened carries the uid, whatever hooks the user has, so any
-number of spawns may run at once. A helper killed halfway leaves no agent
-without its uid, unless a hook of the user's opens a pane or waits just then.
-`env` is set in the pane's
-environment, which is how `OBP_POD_UID` (§5) reaches the probe. A pane whose
+does not exist. It asks for the uid and the session and opens the pane in one
+tmux call, which no other client can interrupt, and the pane carries its uid
+from birth (§2): any number of spawns may run at once, and a helper may be
+killed at any moment. `argv` runs through `env`, so its first word can't hold a
+`=`. `env` of the request is set in the pane's environment, where the probe
+(§5) reads `OBP_POD_UID` too. A pane whose
 process exits disappears from `list-panes`; the node reports that pod as terminated.
 
 ## 5. Probe

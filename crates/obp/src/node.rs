@@ -2,7 +2,8 @@
 //! (contract v0 §4). Each verb reads one JSON object on stdin and writes one JSON
 //! value on stdout; failures exit 1 with `{"error": "..."}`.
 //!
-//! Panes are found by the `@obp_uid` pane option, never by window name.
+//! A pane is known by the uid in the command it was opened with, never by its
+//! name or place.
 
 use crate::scan;
 use anyhow::{bail, Context, Result};
@@ -13,13 +14,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitCode, Stdio};
 
 pub const CONTRACT: &str = "v0";
-const UID_OPTION: &str = "@obp_uid";
-/// Starts the line on which a spawn script lists the tagged panes.
-const TAGGED: &str = "tagged ";
+/// Starts the command of every agent's pane, and the uid follows. tmux keeps the
+/// command from the pane's birth on, whatever hooks run and wherever it moves.
+const UID_COMMAND: &str = "env OBP_POD_UID=";
+/// As much of a pane's command as holds a uid; a prompt can be very long.
+const COMMAND_HEAD: &str = "#{=100:pane_start_command}";
 /// Exact tmux socket to use instead of the default server; passed as `-S`, which has no fallback.
 const SOCKET_ENV: &str = "OBP_TMUX_SOCKET";
 
@@ -158,12 +160,9 @@ fn tmux<S: AsRef<str>>(args: &[S]) -> Result<String> {
 }
 
 /// Run a script of tmux commands and return what it printed, output and errors.
-/// Its client has a process group of its own, so that a signal to this one
-/// can't cut it short.
 fn tmux_script(script: &str) -> Result<(String, String)> {
     let mut child = tmux_command()
         .args(["source-file", "-"])
-        .process_group(0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -180,27 +179,21 @@ fn tmux_script(script: &str) -> Result<(String, String)> {
 }
 
 fn spawn(r: &SpawnReq) -> Result<String> {
-    if r.argv.is_empty() {
-        bail!("argv is empty");
+    match r.argv.first() {
+        None => bail!("argv is empty"),
+        Some(program) if program.contains('=') => bail!("env can't run {program:?}"),
+        _ => {}
+    }
+    if !(1..=64).contains(&r.uid.len()) || !r.uid.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        bail!("uid {:?} is not 1 to 64 letters, digits and dashes", r.uid);
     }
     if !tmux_keeps(&r.session) {
         bail!("tmux can't address a session named {:?}", r.session);
     }
     // Not the exit status: a hook of the user's that fails sets it too.
     let (out, errors) = tmux_script(&spawn_script(r))?;
-    let opened = out.lines().next().filter(|l| l.starts_with('%'));
-    let tagged: Vec<&str> = match out.lines().last().and_then(|l| l.strip_prefix(TAGGED)) {
-        Some(panes) => panes.split_whitespace().collect(),
-        None => Vec::new(),
-    };
-    match (opened, tagged.first().copied()) {
-        (Some(pane), _) if tagged != [pane] => {
-            retag(&r.uid, pane, &tagged)?;
-            Ok(pane.to_string())
-        }
-        (Some(pane), _) | (None, Some(pane)) => Ok(pane.to_string()),
-        (None, None) => bail!("tmux opened no pane: {errors}"),
-    }
+    let pane = out.split_whitespace().next().filter(|p| p.starts_with('%'));
+    Ok(pane.with_context(|| format!("tmux opened no pane: {errors}"))?.to_string())
 }
 
 /// Whether tmux keeps `name` for a session and finds it again. The rule is in
@@ -211,59 +204,32 @@ fn tmux_keeps(name: &str) -> bool {
         && !name.contains(|c: char| c.is_control() || ".:;#\\".contains(c))
 }
 
-/// Move the tag to `pane`, which was opened, from `tagged`, which the script
-/// took for it: a hook that opens panes, or waits, can come between.
-fn retag(uid: &str, pane: &str, tagged: &[&str]) -> Result<()> {
-    match tmux(&["set-option", "-p", "-t", pane, UID_OPTION, uid]) {
-        Err(e) if !e.to_string().contains("can't find pane") => return Err(e),
-        _ => {} // or its agent has ended already
-    }
-    let still = format!("#{{==:#{{{UID_OPTION}}},{}}}", operand(uid));
-    for other in tagged.iter().filter(|p| **p != pane) {
-        let untag = format!("set-option -p -u -t {other} {UID_OPTION}");
-        // Unless its own spawn has tagged it meanwhile, or it has closed.
-        let _ = tmux(&["if-shell", "-F", "-t", other, &still, &untag]);
-    }
-    Ok(())
-}
-
-/// The tmux script that opens `r` detached and tags its pane, unless `uid` runs
-/// already. It prints the id of a pane it opened, and last which panes have the
-/// tag. tmux runs a script without letting another client in between, so what
-/// it asks still holds when it acts.
+/// The tmux script that opens `r` detached and prints its pane's id, or only
+/// prints it when `uid` runs already. tmux runs a script without letting another
+/// client in between, so what it asks still holds when it acts.
 fn spawn_script(r: &SpawnReq) -> String {
-    let panes = format!(
-        "#{{S:#{{W:#{{P:#{{?#{{==:#{{{UID_OPTION}}},{}}},#{{pane_id}} ,}}}}}}}}",
-        operand(&r.uid)
-    );
-    let running = quote(&panes);
-    let has_session =
-        quote(&format!("#{{S:#{{?#{{==:#{{session_name}},{}}},1,}}}}", operand(&r.session)));
-    let window = open_script(r, "new-window -a", &format!("={}:{{end}}", r.session));
-    let new = format!("new-session -s {}", quote(&literal(&r.session)));
-    let session = open_script(r, &new, &format!("={}:", r.session));
+    let running = quote(&format!(
+        "#{{S:#{{W:#{{P:#{{?#{{m:{UID_COMMAND}{} *,{COMMAND_HEAD}}},#{{pane_id}} ,}}}}}}}}",
+        r.uid
+    ));
+    let name = r.session.replace(',', "#,").replace('}', "#}");
+    let has_session = quote(&format!("#{{S:#{{?#{{==:#{{session_name}},{name}}},1,}}}}"));
+    let window = open_script(r, &format!("new-window -t {}", quote(&format!("={}:", r.session))));
+    let session = open_script(r, &format!("new-session -s {}", quote(&r.session)));
     format!(
-        "if-shell -F {running} {{ }} \
-         {{ if-shell -F {has_session} {{ {window} }} {{ {session} }} }}\n\
-         display-message -p {}\n",
-        quote(&format!("{TAGGED}{panes}")),
+        "if-shell -F {running} {{ display-message -p {running} }} \
+         {{ if-shell -F {has_session} {{ {window} }} {{ {session} }} }}\n"
     )
 }
 
-/// `target` is where the pane is once it is open, hooks aside. A tag that is
-/// there already stays: it can only be another agent's.
-fn open_script(r: &SpawnReq, verb: &str, target: &str) -> String {
+fn open_script(r: &SpawnReq, verb: &str) -> String {
     let mut a = vec![verb.to_string(), "-d -P -F".into(), quote("#{pane_id}")];
-    if verb.starts_with("new-window") {
-        a.extend(["-t".into(), quote(target)]);
-    }
     a.extend(["-n".into(), quote(&literal(&r.name)), "-c".into(), quote(&literal(&r.cwd))]);
     for (k, v) in &r.env {
         a.extend(["-e".into(), quote(&format!("{k}={v}"))]);
     }
-    a.push("--".into());
+    a.push(format!("-- {UID_COMMAND}{}", r.uid));
     a.extend(r.argv.iter().map(|s| quote(s)));
-    a.push(format!("; set-option -p -oq -t {} {UID_OPTION} {}", quote(target), quote(&r.uid)));
     a.join(" ")
 }
 
@@ -281,11 +247,6 @@ fn literal(s: &str) -> String {
         hashes = 0;
     }
     out + &"#".repeat(2 * hashes)
-}
-
-/// `s` as one side of a comparison in a tmux format.
-fn operand(s: &str) -> String {
-    literal(s).replace(',', "#,").replace('}', "#}")
 }
 
 /// `s` as one word of a tmux script. Everything tmux could read as syntax goes
@@ -311,7 +272,7 @@ fn kill(uid: &str) -> Result<bool> {
 }
 
 fn list_panes() -> Result<Vec<PaneInfo>> {
-    let fmt = format!("#{{pane_id}}\t#{{{UID_OPTION}}}\t#{{pane_pid}}\t#{{pane_current_command}}");
+    let fmt = format!("#{{pane_id}}\t#{{pane_pid}}\t#{{pane_current_command}}\t{COMMAND_HEAD}");
     // Without an answer this is an error, not an empty list: a busy server says
     // "no server running" too, and the node would end every agent at once.
     Ok(parse_panes(&tmux(&["list-panes", "-a", "-F", &fmt])?))
@@ -322,8 +283,9 @@ fn parse_panes(listing: &str) -> Vec<PaneInfo> {
         .lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.splitn(4, '\t').collect();
-            let [pane, uid, pid, command] = f[..] else { return None };
-            (!uid.is_empty()).then(|| PaneInfo {
+            let [pane, pid, command, opened_with] = f[..] else { return None };
+            let (uid, _) = opened_with.strip_prefix(UID_COMMAND)?.split_once(' ')?;
+            Some(PaneInfo {
                 uid: uid.into(),
                 pane: pane.into(),
                 pid: pid.parse().unwrap_or(0),
@@ -429,17 +391,14 @@ mod tests {
     }
 
     #[test]
-    fn spawn_opens_and_tags_in_one_script() {
+    fn spawn_opens_a_pane_that_carries_its_uid() {
         let a = spawn_script(&req());
-        assert!(a.contains(
-            concat!(
-                r##"{ new-window -a -d -P -F "\043\173pane_id\175" -t "=demo:\173end\175" "##,
-                r##"-n "agent-a" -c "/w" -e "OBP_POD_UID=u1" -- "claude" "-p" "go" "##,
-                r##"; set-option -p -oq -t "=demo:\173end\175" @obp_uid "u1" }"##,
-            )
-        ), "{a}");
-        assert!(a.contains(r##"{ new-session -s "demo" -d -P -F "\043\173pane_id\175" -n "agent-a""##), "{a}");
-        assert!(a.contains("; set-option -p -oq -t \"=demo:\" @obp_uid \"u1\" } }\n"), "{a}");
+        let pane = concat!(
+            r##"-d -P -F "\043\173pane_id\175" -n "agent-a" -c "/w" -e "OBP_POD_UID=u1" "##,
+            r##"-- env OBP_POD_UID=u1 "claude" "-p" "go""##,
+        );
+        assert!(a.contains(&format!("{{ new-window -t \"=demo:\" {pane} }}")), "{a}");
+        assert!(a.contains(&format!("{{ new-session -s \"demo\" {pane} }}")), "{a}");
     }
 
     #[test]
@@ -449,7 +408,23 @@ mod tests {
         assert_eq!(quote("❯ é"), "\"❯ é\"");
         assert_eq!(literal("a#b"), "a##b");
         assert_eq!(literal("#a#[b##[c#"), "##a#[b##[c##");
-        assert_eq!(operand("a#b, {c}"), "a##b#, {c#}");
+    }
+
+    #[test]
+    fn spawn_refuses_what_would_need_quoting_or_a_shell() {
+        let long = "u".repeat(65);
+        for (uid, argv, why) in [
+            ("", vec!["x"], "uid"),
+            ("u 1", vec!["x"], "uid"),
+            ("u*", vec!["x"], "uid"),
+            (&long, vec!["x"], "uid"),
+            ("u1", vec![], "argv is empty"),
+            ("u1", vec!["A=b"], "env can't run"),
+        ] {
+            let e = dispatch(Verb::Spawn, &json!({"uid": uid, "session": "s", "name": "n",
+                "cwd": "/", "argv": argv}).to_string());
+            assert!(e.unwrap_err().to_string().contains(why), "{uid} {argv:?}");
+        }
     }
 
     #[test]
@@ -463,7 +438,8 @@ mod tests {
 
     #[test]
     fn list_panes_keeps_only_obp_panes() {
-        let listing = "%1\tu1\t42\tclaude\n%2\t\t43\tzsh\n%3\tu3\tx\tcodex\nbroken";
+        let listing = "%1\t42\tclaude\tenv OBP_POD_UID=u1 claude \"a\tb\"\n%2\t43\tzsh\t\n\
+            %3\tx\tcodex\tenv OBP_POD_UID=u3 codex\n%4\t44\tsh\tsh -c \"env OBP_POD_UID=u4 x\"\nbroken";
         let panes = parse_panes(listing);
         assert_eq!(panes.len(), 2);
         assert_eq!(panes[0], PaneInfo { uid: "u1".into(), pane: "%1".into(), pid: 42, command: "claude".into() });

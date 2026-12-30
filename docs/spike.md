@@ -23,8 +23,8 @@ All five go/no-go questions pass. Verdict: GO, with the corrections below.
 4. **Node endpoint is unauthenticated by default.** The apiserver does not verify the node's cert, and
    without `nodeutil.WithAuth` anyone on the machine could exec into agents via port 10250. Node PR 1
    must enable webhook authn/authz against the apiserver.
-5. **Pane addressing:** tmux treats `.` in window names as a pane separator. Address panes by a pane
-   user option `@obp_uid=<pod uid>`, never by name.
+5. **Pane addressing:** tmux treats `.` in window names as a pane separator. Address panes by
+   their pod uid (contract §2), never by name.
 6. **Delete must report a terminal container state**, or pods hang in Terminating.
 7. **Workspace trust dialog:** every new worktree hits "Is this a project you trust?" before any hook
    fires. Worktree creation must pre-trust the path (or live under a trusted root); the pattern table
