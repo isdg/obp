@@ -66,6 +66,9 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return fmt.Errorf("loading kubeconfig: %w", err)
 	}
+	// The kubelet's own limits: client-go's default of 5 a second makes a dozen
+	// Tasks created together wait for each other.
+	rest.QPS, rest.Burst = 50, 100
 	client, err := kubernetes.NewForConfig(rest)
 	if err != nil {
 		return err
