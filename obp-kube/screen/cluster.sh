@@ -1,0 +1,432 @@
+#!/usr/bin/env bash
+# obp-kube up, down and kubectl: run the cluster the way you run tmux.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(dirname "$here")"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/obp"
+cluster="$state/kwok/clusters/obp"
+record="$state/server"
+system=obp-system
+
+# Without these, kwokctl and kubectl use ~/.kube/config, and kwokctl switches
+# its context.
+export KUBECONFIG="$state/kubeconfig" KWOK_WORKDIR="$state/kwok"
+
+usage() {
+  cat <<'EOF'
+usage: obp-kube up [-d] [-L server | -S socket] -s session
+       obp-kube down
+       obp-kube kubectl ...
+
+  -s  the tmux session agents open in, and you land in; made when missing
+  -L  the tmux server, by name; without -L or -S, the one you are in,
+      else default
+  -S  the tmux server, by socket path
+  -d  stay where you are
+EOF
+}
+
+say() { echo "obp-kube: $*"; }
+die() { say "$@" >&2; exit 1; }
+misuse() { say "$@" >&2; usage >&2; exit 2; }
+
+require() {
+  local tool missing=''
+  for tool in "$@"; do
+    command -v "$tool" >/dev/null || missing="$missing $tool"
+  done
+  [ -z "$missing" ] || die "not installed:$missing"
+}
+
+kc() { kubectl --context kwok-obp "$@"; }
+
+# tm <socket> <tmux arguments>. A server gives the environment it is started
+# with to every later pane, so it must not get this cluster's.
+tm() {
+  local at="$1"
+  shift
+  env -u KUBECONFIG -u KWOK_WORKDIR tmux -S "$at" "$@"
+}
+
+# $1 as a lower-case DNS label, empty when it has no letter or digit.
+dns_label() {
+  printf '%s' "$1" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr -c 'a-z0-9' '-' |
+    sed 's/^-*//; s/-*$//'
+}
+
+# The same path whatever symbolic links lead to it: /tmp is one on macOS.
+real_path() {
+  local dir
+  dir="$(cd -P "$(dirname "$1")" 2>/dev/null && pwd)" ||
+    die "no such directory: $(dirname "$1")"
+  printf '%s/%s\n' "${dir%/}" "$(basename "$1")"
+}
+
+# Where tmux keeps the servers it names with -L.
+socket_dir() {
+  local base
+  base="$(cd -P "${1:-/tmp}" && pwd)"
+  printf '%s/tmux-%s\n' "${base%/}" "$(id -u)"
+}
+
+# The tmux option that picks the server at socket $1.
+server_flag() {
+  if [ "$(dirname "$1")" = "$(socket_dir "${TMUX_TMPDIR:-}")" ]; then
+    printf -- '-L %q' "$(basename "$1")"
+  else
+    printf -- '-S %q' "$1"
+  fi
+}
+
+# One node per socket. Only a server in tmux's own directory whose name is a
+# DNS label already is known by its name alone; any other could share it.
+node_name() {
+  local name label
+  name="$(basename "$1")"
+  label="$(dns_label "$name")"
+  if [ "$1" = "$(socket_dir)/$label" ]; then
+    printf 'tmux-%s\n' "$label"
+  else
+    printf 'tmux-%s-%s\n' "$(printf '%.40s' "$label")" \
+      "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+  fi
+}
+
+# Whether program $2 runs in obp-system on the server at $1. Its session or
+# window alone proves nothing: a crash leaves a dead one, and tmux-resurrect
+# brings both back with plain shells in them.
+runs() {
+  tm "$1" -N list-panes -s -t "=$system" \
+    -F '#{pane_dead} #{pane_current_command}' 2>/dev/null |
+    grep -x "0 $2" >/dev/null
+}
+
+recorded() { if [ -f "$record" ]; then cat "$record"; fi; }
+
+refuse_second_server() {
+  local other
+  other="$(recorded)"
+  if [ -z "$other" ] || [ "$other" = "$socket" ]; then return; fi
+  if runs "$other" obp-node || runs "$other" obp-operator; then
+    die "the cluster is up on another tmux server:" \
+      "tmux $(server_flag "$other"). Use that one, or run obp-kube down first."
+  fi
+}
+
+kwok() {
+  local log="$state/kwokctl.log"
+  if ! kwokctl --config "$state/kwokctl.yaml" "$@" >"$log" 2>&1; then
+    tail -n 5 "$log" >&2
+    die "kwokctl failed; its log is $log"
+  fi
+}
+
+write_kwok_config() {
+  local cache
+  cache="$(printf '%s' "${XDG_CACHE_HOME:-$HOME/.cache}/obp/kwok" |
+    sed "s/'/''/g")"
+  cat >"$state/kwokctl.yaml" <<EOF
+kind: KwokctlConfiguration
+apiVersion: config.kwok.x-k8s.io/v1alpha1
+options:
+  bindAddress: 127.0.0.1
+  cacheDir: '$cache'
+EOF
+}
+
+# kwokctl takes whatever has a recorded pid for its own process: it would not
+# start the component and, on stop, kill the stranger. A reboot reuses pids.
+forget_stale_pids() {
+  local file
+  for file in "$cluster"/pids/*.pid; do
+    [ -f "$file" ] || continue
+    case "$(ps -ww -p "$(cat "$file")" -o command= 2>/dev/null)" in
+    */kwok/clusters/obp/bin/"$(basename "$file" .pid)"\ *) ;;
+    *) rm -f "$file" ;;
+    esac
+  done
+}
+
+start_control_plane() {
+  (umask 077 && mkdir -p "$state" "$KWOK_WORKDIR")
+  write_kwok_config
+  # Written last by an installation: without it, one was cut short.
+  if [ -d "$cluster" ] && [ ! -f "$cluster/kubeconfig.yaml" ]; then
+    kwok delete cluster --name obp --kubeconfig "$KUBECONFIG"
+  fi
+  if [ -d "$cluster" ]; then
+    [ -f "$KUBECONFIG" ] || cp "$cluster/kubeconfig.yaml" "$KUBECONFIG"
+    forget_stale_pids
+    kwok start cluster --name obp --wait 2m
+  else
+    say "creating the control plane; the first time downloads about 230 MB"
+    kwok create cluster --name obp --kubeconfig "$KUBECONFIG" \
+      --runtime binary --disable kwok-controller --wait 2m \
+      --extra-args \
+      "kube-apiserver=kubelet-client-certificate=$cluster/pki/admin.crt" \
+      --extra-args \
+      "kube-apiserver=kubelet-client-key=$cluster/pki/admin.key"
+  fi
+  # kwokctl reports a control plane that never became ready as a success.
+  kc get --raw /readyz >/dev/null ||
+    die "the control plane does not answer; its logs are in $cluster/logs"
+}
+
+apply_crds() {
+  kc apply --server-side -f "$root/config/crd/bases" >/dev/null
+  kc wait --for=condition=Established --timeout=60s \
+    -f "$root/config/crd/bases" >/dev/null
+}
+
+# "name session" of namespace $1, the session empty when it has the same name.
+read_namespace() {
+  kc get namespace "$1" --ignore-not-found \
+    -o jsonpath='{.metadata.name} {.metadata.annotations.obp\.io/session}'
+}
+
+refuse_foreign_namespace() {
+  local found owner
+  found="$(read_namespace "$namespace")"
+  [ -n "$found" ] || return 0
+  owner="${found#* }"
+  owner="${owner:-$namespace}"
+  [ "$owner" = "$session" ] ||
+    die "namespace $namespace belongs to tmux session '$owner'," \
+      "so '$session' needs another name"
+}
+
+make_namespace() {
+  if [ -z "$(read_namespace "$namespace")" ]; then
+    if [ "$namespace" = "$session" ]; then
+      kc create namespace "$namespace" >/dev/null
+    else
+      kc create namespace "$namespace" --dry-run=client -o yaml |
+        kc annotate --local -f - "obp.io/session=$session" -o yaml |
+        kc create -f - >/dev/null
+    fi
+  fi
+  kc config set-context kwok-obp --namespace "$namespace" >/dev/null
+}
+
+# A node from an earlier up on another server looks ready for minutes, and a
+# Task sent there would wait forever. Deleting it would delete its agents.
+schedule_here_only() {
+  local each
+  for each in $(kc get nodes -l type=obp-tmux -o name); do
+    if [ "$each" = "node/$node" ]; then
+      kc uncordon "$each" >/dev/null
+    else
+      kc cordon "$each" >/dev/null
+    fi
+  done
+}
+
+system_window() {
+  tm "$socket" -N list-windows -t "=$system" \
+    -F '#{window_id} #{window_name}' 2>/dev/null |
+    awk -v name="$1" '$2 == name && !n++ { print $1 }'
+}
+
+# start_service <window> <command>. remain-on-exit goes in the same tmux call:
+# a program that fails at once would close its window before a second one.
+start_service() {
+  local window="$1" id
+  local -a set_env
+  shift
+  set_env=(-e "PATH=$PATH" -e "OBP_TMUX_SOCKET=$socket")
+  id="$(system_window "$window" || true)"
+  if [ -n "$id" ]; then
+    tm "$socket" set-option -w -t "$id" remain-on-exit failed \; \
+      respawn-window -k -t "$id" "${set_env[@]}" -- "$@"
+  elif tm "$socket" -N has-session -t "=$system" 2>/dev/null; then
+    tm "$socket" new-window -d -t "=$system:" -n "$window" "${set_env[@]}" \
+      -- "$@" \; \
+      set-option -w -t "=$system:$window" remain-on-exit failed
+  else
+    tm "$socket" new-session -d -s "$system" -n "$window" "${set_env[@]}" \
+      -- "$@" \; \
+      set-option -w -t "=$system:$window" remain-on-exit failed
+  fi
+}
+
+# Ends with the last lines of a service that is not running.
+check_service() {
+  local id
+  runs "$socket" "$2" && return
+  id="$(system_window "$1" || true)"
+  if [ -n "$id" ]; then
+    # From the scrollback: tmux scrolls a dead pane's output off its screen.
+    tm "$socket" -N capture-pane -J -p -S - -t "$id" | grep . | tail -n 5 >&2
+  fi
+  die "$2 stopped; look at window $system:$1"
+}
+
+start_services() {
+  local since='' tries=0
+  (umask 077 && mkdir -p "$(dirname "$socket")")
+  printf '%s\n' "$socket" >"$record"
+  if ! runs "$socket" obp-operator; then
+    start_service operator \
+      "$root/bin/obp-operator" --kubeconfig "$KUBECONFIG"
+  fi
+  if ! runs "$socket" obp-node; then
+    since="$(date -u +%Y-%m-%dT%H:%M:%S)"
+    start_service node \
+      "$root/bin/obp-node" --kubeconfig "$KUBECONFIG" --node-name "$node" \
+      --client-ca-file "$cluster/pki/ca.crt" \
+      --helper "$(command -v obp)" \
+      --listen "127.0.0.1:${OBP_KUBE_NODE_PORT:-10250}"
+  fi
+  until node_beats "$since"; do
+    sleep 0.5
+    tries=$((tries + 1))
+    [ "$tries" -lt 4 ] || check_service node obp-node
+    [ "$tries" -lt 120 ] || die "node $node is not ready after a minute;" \
+      "look at window $system:node"
+  done
+  check_service operator obp-operator
+  check_service node obp-node
+}
+
+# Whether the node is ready and, when $1 is given, has said so since then: a
+# stored Ready can be from before a reboot.
+node_beats() {
+  local ready beat
+  ready="$(kc get node "$node" --ignore-not-found \
+    -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')"
+  [ "$ready" = True ] || return 1
+  [ -n "$1" ] || return 0
+  beat="$(kc get lease "$node" -n kube-node-lease --ignore-not-found \
+    -o jsonpath='{.spec.renewTime}')"
+  [[ ! "${beat%%.*}" < "$1" ]]
+}
+
+warn_stranded() {
+  local pods elsewhere="spec.nodeName!=,spec.nodeName!=$node"
+  pods="$(kc get pods -A -l obp.io/agent=true --field-selector \
+    "$elsewhere,status.phase!=Succeeded,status.phase!=Failed" \
+    -o go-template='{{range .items}}  {{.metadata.namespace}}/{{
+      .metadata.name}} on node {{.spec.nodeName}}{{"\n"}}{{end}}')"
+  [ -n "$pods" ] || return 0
+  say "these unfinished agents belong to another tmux server;" \
+    "obp-kube up there finds them:" >&2
+  printf '%s\n' "$pods" >&2
+}
+
+land() {
+  local attach
+  attach="tmux $(server_flag "$socket") attach -t $(printf '%q' "$session")"
+  if [ -n "$detach" ] || [ ! -t 0 ] || [ ! -t 1 ]; then
+    say "up. Your session: $attach"
+  elif [ -z "${TMUX:-}" ]; then
+    exec env -u KUBECONFIG -u KWOK_WORKDIR \
+      tmux -S "$socket" attach-session -t "=$session"
+  elif [ "$(real_path "${TMUX%,*,*}")" = "$socket" ]; then
+    tm "$socket" switch-client -t "=$session"
+  else
+    say "up, on another tmux server than this one. Your session: $attach"
+  fi
+}
+
+up() {
+  local opt name='' path=''
+  local OPTIND=1
+  session='' detach=''
+  while getopts ':L:S:s:dh' opt; do
+    case "$opt" in
+    L | S | s)
+      [ -n "$OPTARG" ] || misuse "-$opt is empty"
+      case "$opt" in
+      L) name="$OPTARG" ;;
+      S) path="$OPTARG" ;;
+      s) session="$OPTARG" ;;
+      esac
+      ;;
+    d) detach=1 ;;
+    h) usage && exit ;;
+    :) misuse "-$OPTARG needs a value" ;;
+    *) misuse "unknown option -$OPTARG" ;;
+    esac
+  done
+  shift $((OPTIND - 1))
+  [ $# -eq 0 ] || misuse "unexpected argument: $1"
+  [ -n "$session" ] || misuse "which session? Name it with -s"
+  case "$name" in */*) die "a server name has no slash: use -S $name" ;; esac
+
+  case "$session" in
+  *[.:\\\;]* | *[[:cntrl:]]*)
+    die "tmux can't address a session named $(printf '%q' "$session"):" \
+      "leave out . : ; \\ and control characters" ;;
+  esac
+  namespace="$(dns_label "$session")"
+  [ -n "$namespace" ] ||
+    die "session '$session' has no letter or digit to name a namespace"
+  [ "${#namespace}" -le 63 ] ||
+    die "session '$session' is over 63 characters, the most a namespace has"
+  [ "$namespace" != "$system" ] || die "$system is for the services"
+
+  require kwokctl kubectl go make obp tmux
+  if [ -n "$path" ]; then
+    socket="$(real_path "$path")"
+  elif [ -z "$name" ] && [ -n "${TMUX:-}" ]; then
+    socket="$(real_path "${TMUX%,*,*}")"
+  else
+    socket="$(socket_dir "${TMUX_TMPDIR:-}")/${name:-default}"
+  fi
+  node="$(node_name "$socket")"
+  refuse_second_server
+
+  make -s -C "$root" build
+  start_control_plane
+  apply_crds
+  refuse_foreign_namespace
+  schedule_here_only
+  start_services
+  make_namespace
+  tm "$socket" -N has-session -t "=$session" 2>/dev/null ||
+    tm "$socket" new-session -d -s "$session"
+  warn_stranded
+  land
+}
+
+down() {
+  local at agents=0
+  [ $# -eq 0 ] || misuse "down takes no arguments"
+  require kwokctl tmux
+  # Closing obp-system would end this script too, were it run from there.
+  trap '' HUP
+  at="$(recorded)"
+  if [ -n "$at" ]; then
+    if tm "$at" -N has-session -t "=$system" 2>/dev/null; then
+      tm "$at" -N kill-session -t "=$system"
+    fi
+    agents="$(tm "$at" -N list-panes -a -F '#{@obp_uid}' 2>/dev/null |
+      grep -c . || true)"
+  fi
+  if [ -d "$cluster" ]; then
+    forget_stale_pids
+    kwok stop cluster --name obp
+  fi
+  rm -f "$record"
+  if [ "$agents" -gt 0 ]; then
+    say "down. Agents still working: $agents, on tmux $(server_flag "$at");" \
+      "the next up finds them again."
+  else
+    say "down"
+  fi
+}
+
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+
+verb="${1:-}"
+[ $# -eq 0 ] || shift
+case "$verb" in
+up) up "$@" ;;
+down) down "$@" ;;
+kubectl)
+  require kubectl
+  [ -r "$KUBECONFIG" ] || die "no cluster yet: run obp-kube up -s <session>"
+  exec kubectl --context kwok-obp "$@" ;;
+*) misuse "up, down or kubectl" ;;
+esac

@@ -6,11 +6,23 @@ here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 # shellcheck source=lib.sh
 . "$here/lib.sh"
 
+case "${1:-}" in
+up | down | kubectl) exec "$here/cluster.sh" "$@" ;;
+esac
+
+for tool in k9s kubectl; do
+  command -v "$tool" >/dev/null || {
+    echo "obp-kube: not installed: $tool" >&2
+    exit 1
+  }
+done
 state="${XDG_STATE_HOME:-$HOME/.local/state}"
 kubeconfig="${OBP_KUBECONFIG:-$state/obp/kubeconfig}"
-if [ ! -r "$kubeconfig" ]; then
-  echo "obp-kube: no obp kubeconfig at $kubeconfig" \
-    "(start the cluster, or set OBP_KUBECONFIG)" >&2
+# The file outlives the cluster, and k9s would open on a dead one.
+if [ ! -r "$kubeconfig" ] || ! kubectl --kubeconfig "$kubeconfig" \
+  --request-timeout=5s get --raw=/readyz >/dev/null 2>&1; then
+  echo "obp-kube: no cluster answers at $kubeconfig;" \
+    "run obp-kube up -s <session>" >&2
   exit 1
 fi
 

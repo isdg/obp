@@ -12,8 +12,9 @@ side.
 
 ## 1. Cluster access
 
-- The system uses its own kubeconfig at `~/.local/state/obp/kubeconfig`, context `obp-local`.
-  No component reads or writes `~/.kube/config`.
+- The system uses its own kubeconfig at `~/.local/state/obp/kubeconfig`,
+  context `kwok-obp`, as kwokctl names it. No component reads or writes
+  `~/.kube/config`.
 - API group `obp.io`, version `v1alpha1`, category `obp` (`kubectl get obp`).
 
 ## 2. Agent pod
@@ -108,7 +109,7 @@ Requests may carry fields a verb does not know; they are ignored.
 | `capture` | `{"uid", "lines"?}` | `{"text"}`: the screen, plus `lines` of scrollback before it |
 
 The helper talks to the default tmux server. `OBP_TMUX_SOCKET` names an exact socket
-instead, passed to tmux as `-S`; tests always set it, because `-S` never falls back to the
+instead, passed to tmux as `-S`; `obp-kube up` and the tests always set it, because `-S` never falls back to the
 user's own server the way a missing `TMUX_TMPDIR` does.
 
 `approve` re-reads the screen immediately before sending, so a menu that closed since the caller

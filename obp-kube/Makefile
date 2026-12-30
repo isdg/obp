@@ -20,3 +20,4 @@ vet:
 # API tests run against a real kube-apiserver and etcd from envtest.
 test:
 	KUBEBUILDER_ASSETS="$$(go tool setup-envtest use $(ENVTEST_K8S_VERSION) -p path)" go test ./...
+	screen/cluster_test.sh

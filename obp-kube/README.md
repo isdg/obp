@@ -13,9 +13,9 @@ It holds four things:
   - `obp-operator`: the controller-runtime operator that turns Tasks into
     agent pods.
   - `api/v1alpha1`: the `obp.io/v1alpha1` types both are built on.
-  - `obp-kube`: the command that opens the screen, in `screen/`. It is the
-    same kind of program as k9s and needs k9s installed: it starts k9s with
-    its own configuration.
+  - `obp-kube`: the command you type, in `screen/`. It starts and stops the
+    cluster, and opens the screen: k9s, which must be installed, with a
+    configuration of its own.
 
 obp-kube calls obp, never the reverse: the node runs `obp node <verb>` for
 every tmux and Claude Code operation. The interfaces between the two are
@@ -34,10 +34,82 @@ kube-apiserver and etcd from envtest; without `KUBEBUILDER_ASSETS`, a bare
 `go test` skips them.
 
 -------------------------------------------------------------------------------
+CLUSTER
+-------------------------------------------------------------------------------
+
+`obp-kube up` starts a cluster on this machine the way you start tmux: what is
+missing is created, what exists is used. It needs kwokctl, kubectl, go, make,
+obp and tmux:
+
+    > obp-kube up -s work
+    > obp-kube up -d -L lab -s local/obs
+
+  - `-s`: the tmux session agents open in, and you land in. Required.
+  - `-L`, `-S`: the tmux server, by name or by socket path, as in tmux.
+    Without either it is the server you are in, else `default`.
+  - `-d`: stay where you are.
+
+Kubernetes maps to tmux:
+
+    Node         server
+    Namespace    session
+    Pod          window
+
+A namespace can't hold a slash, so session `local/obs` is namespace
+`local-obs`, which remembers its session in the annotation `obp.io/session`.
+The operator and the node have a session of their own, `obp-system`, one
+window each: look there when something is wrong.
+
+The cluster is on one tmux server at a time: `up` on another is refused until
+you run `obp-kube down`. `up` with another session on the same server adds it.
+
+Give it work with `obp-kube kubectl`: kubectl on this cluster and no other,
+in the namespace of the last `up`. Your own kubectl and `~/.kube/config` are
+never touched.
+
+    > obp-kube kubectl apply -f tasks.yaml
+
+with, in `tasks.yaml`:
+
+```yaml
+apiVersion: obp.io/v1alpha1
+kind: AgentRole
+metadata: {name: implementer}
+spec: {runtime: claude, model: opus}
+---
+apiVersion: obp.io/v1alpha1
+kind: Workspace
+metadata: {name: webapp}
+spec: {repo: /path/to/webapp}
+---
+apiVersion: obp.io/v1alpha1
+kind: Task
+metadata: {name: fix-retry}
+spec:
+  role: implementer
+  workspace: webapp
+  prompt: Fix the flaky retry test
+```
+
+Stop it with `obp-kube down`. What is left after it, and after a reboot:
+
+                      down                    reboot
+    working agents    stay open               gone
+    their pods        found again by `up`     ended by `up`, `PaneLost`
+    Tasks and roles   kept                    kept
+
+Nothing starts again unasked: not the cluster at login, nor an agent that was
+lost. The Task of a lost agent still says `Implementing`.
+
+Its state is in `~/.local/state/obp`, the control plane's programs, a download
+of about 230 MB, in `~/.cache/obp/kwok`. `OBP_KUBE_NODE_PORT` moves the node
+off port 10250.
+
+-------------------------------------------------------------------------------
 SCREEN
 -------------------------------------------------------------------------------
 
-Install k9s, then link the configuration and the command:
+Install k9s and kubectl, then link the configuration and the command:
 
     > screen/install.sh
     > ln -s "$PWD/screen/obp-kube" ~/.local/bin/obp-kube
@@ -63,9 +135,11 @@ The second form opens on the agents view. The views:
 The STATE column is the reason of the `obp.io/Idle` pod condition: every
 `obp.io/*` condition the node sets carries the raw agent state there.
 
-`obp-kube` reads the kubeconfig at `~/.local/state/obp/kubeconfig`, or
-`$OBP_KUBECONFIG`, and exports it as `KUBECONFIG`: plugins run `kubectl` as
-child processes, so they reach the obp cluster and never your default context.
+The screen reads the kubeconfig at `~/.local/state/obp/kubeconfig` and exports
+it as `KUBECONFIG`: plugins run `kubectl` as child processes, so they reach
+the obp cluster and never your default context. `$OBP_KUBECONFIG` points the
+screen, and only the screen, at another cluster. Without one that answers it
+tells you to run `obp-kube up`.
 
 It wears the skin your own k9s selects, so changing your k9s theme changes
 obp-kube too; `OBP_KUBE_SKIN=<name>` picks another for obp-kube alone.
@@ -100,7 +174,8 @@ with the pod uid. A pod's command and args are the pane's argv; without a
 command, the image names the agent runtime (`claude`) and args follow it. The
 `obp.io/worktree` annotation is the working directory. A pane that closes
 turns its pod `Succeeded` with reason `PaneClosed`; a deleted pod's pane is
-killed and it reports `Killed`.
+killed and it reports `Killed`. A node that restarts finds its panes again; an
+agent whose pane went meanwhile reports `PaneLost` and is not started again.
 
 Every two seconds the node reads each agent's screen and sets the
 `obp.io/AwaitingApproval`, `obp.io/AwaitingInput` and `obp.io/Idle` pod
@@ -132,7 +207,8 @@ Callers authenticate to the node API as they do to a kubelet: a client
 certificate signed by the cluster CA, or a bearer token checked with a
 TokenReview. Every request is then authorized with a SubjectAccessReview on
 `nodes/<subresource>` for this node. So the API server must be started with
-`--kubelet-client-certificate` and `--kubelet-client-key`.
+`--kubelet-client-certificate` and `--kubelet-client-key`, as `obp-kube up`
+does.
 
 -------------------------------------------------------------------------------
 OPERATOR
