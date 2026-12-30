@@ -204,16 +204,43 @@ refuse_open_etcd() {
 }
 
 # kwokctl takes whatever has a recorded pid for its own process: it would not
-# start the component and, on stop, kill the stranger. A reboot reuses pids.
-forget_stale_pids() {
-  local file
+# start the component. A reboot reuses pids, and a lost file hides a process,
+# so the files are made to say what runs from this cluster's directory.
+match_pids() {
+  local file name pid
   for file in "$cluster"/pids/*.pid; do
     [ -f "$file" ] || continue
-    case "$(ps -ww -p "$(cat "$file")" -o command= 2>/dev/null)" in
-    */kwok/clusters/obp/bin/"$(basename "$file" .pid)"\ *) ;;
-    *) rm -f "$file" ;;
-    esac
+    name="$(basename "$file" .pid)"
+    processes "$cluster/bin/$name " | grep -x "$(cat "$file")" >/dev/null ||
+      rm -f "$file"
   done
+  for pid in $(processes "$cluster/bin/"); do
+    grep -x "$pid" "$cluster"/pids/*.pid >/dev/null 2>&1 || end "$pid"
+  done
+}
+
+# Ends processes as kwokctl does, but returns once they are gone: a new etcd
+# can't open its data before.
+end() {
+  local pid tries=0
+  kill -9 "$@" 2>/dev/null || true
+  for pid in "$@"; do
+    while kill -0 "$pid" 2>/dev/null; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 100 ] || die "can't end process $pid"
+      sleep 0.1
+    done
+  done
+}
+
+# Whatever runs from this cluster's directory, recorded or not, and nothing
+# else.
+stop_control_plane() {
+  local pids
+  pids="$(processes "$cluster/bin/")"
+  # shellcheck disable=SC2086
+  [ -z "$pids" ] || end $pids
+  rm -f "$cluster"/pids/*.pid
 }
 
 start_control_plane() {
@@ -227,7 +254,7 @@ start_control_plane() {
   if [ -d "$cluster" ]; then
     [ -f "$KUBECONFIG" ] || cp "$cluster/kubeconfig.yaml" "$KUBECONFIG"
     refuse_open_etcd
-    forget_stale_pids
+    match_pids
     kwok start cluster --name obp --wait 2m
   else
     say "creating the control plane; the first time downloads about 230 MB"
@@ -465,7 +492,7 @@ up() {
 
 down() {
   [ $# -eq 0 ] || misuse "down takes no arguments"
-  require kwokctl tmux "$locker"
+  require tmux "$locker"
   lock down
   stop_everything
 }
@@ -482,10 +509,7 @@ stop_everything() {
     agents="$(tm "$at" -N list-panes -a -F '#{@obp_uid}' 2>/dev/null |
       grep -c . || true)"
   fi
-  if [ -d "$cluster" ]; then
-    forget_stale_pids
-    kwok stop cluster --name obp
-  fi
+  stop_control_plane
   rm -f "$record"
   if [ "$agents" -gt 0 ]; then
     say "down. Agents still working: $agents, on tmux $(server_flag "$at");" \

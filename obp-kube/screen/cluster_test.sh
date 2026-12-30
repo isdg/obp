@@ -79,8 +79,8 @@ EOF
 stub k9s <<'EOF'
 echo "k9s $*"
 EOF
-# Creates, starts and stops as the real one does: in several steps, trusting
-# whatever has a recorded pid.
+# Creates and starts as the real one does: in several steps, trusting whatever
+# has a recorded pid.
 stub kwokctl.sh <<'EOF'
 start() {
   for part in etcd kube-apiserver kube-controller-manager kube-scheduler; do
@@ -109,9 +109,6 @@ case "$*" in
   echo made | tee "$CLUSTER/kubeconfig.yaml" >"$KUBECONFIG"
   start ;;
 *" start "*) start ;;
-*" stop "*)
-  for file in "$CLUSTER"/pids/*.pid; do kill -9 "$(cat "$file")"; done
-  rm -f "$CLUSTER"/pids/*.pid ;;
 *" delete "*) rm -rf "$CLUSTER" ;;
 esac
 EOF
@@ -360,6 +357,23 @@ check "a pid of someone else is forgotten" \
 check "who lives" kill -0 "$stranger"
 check "our own is kept" test -e "$cluster/pids/kube-scheduler.pid"
 
+"$cluster/bin/etcd" -x &
+hidden=$!
+mkdir -p "$tmp/other/kwok/clusters/obp/bin"
+cp "$cluster/bin/etcd" "$tmp/other/kwok/clusters/obp/bin"
+"$tmp/other/kwok/clusters/obp/bin/etcd" -x &
+theirs=$!
+disown -a
+run up -d -S "$tmp/a" -s work
+check "a second etcd is ended" never kill -0 "$hidden"
+check "each component runs once" is "$(components)" "$all_four"
+rm "$cluster"/pids/*.pid
+run down
+check "down finds them without pid files" is "$(components)" ''
+check "and leaves another cluster's alone" kill -0 "$theirs"
+kill "$stranger" "$theirs"
+run up -d -S "$tmp/a" -s work
+
 : >"$log"
 rm "$cluster/kubeconfig.yaml"
 run up -d -S "$tmp/a" -s work
@@ -375,7 +389,7 @@ run up -d -S "$tmp/a" -s work
 check "a cluster with an open etcd is refused" is "$code" 1
 check "and says why" says 'its etcd runs without --enable-grpc-gateway=false'
 check "and what to do" says "rm -r $cluster"
-check "it is stopped" logged 'stop cluster --name obp'
+check "it is stopped" is "$(components)" ''
 check "never started" never logged 'start cluster'
 check "with its services" never on a has-session -t '=obp-system'
 rm -r "$cluster"
@@ -411,7 +425,7 @@ on a set-option -p -t '=work:' @obp_uid u1
 : >"$log"
 run down
 check "down" is "$code" 0
-check "down stops the cluster" logged 'stop cluster --name obp'
+check "down stops the cluster" is "$(components)" ''
 check "down closes the services" never on a has-session -t '=obp-system'
 check "down leaves your sessions" on a has-session -t '=work'
 check "down counts the agents" \
