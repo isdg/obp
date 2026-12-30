@@ -1,94 +1,169 @@
-# o5srm
+O1P
+===
 
-The obp resource model: the Kubernetes half of obp, in Go. It holds
+o1p is the Kubernetes side of obp (https://github.com/isdg/obp), the
+orchestrator bus plane: obp shortened the way Kubernetes becomes k8s. It runs
+coding agents as pods on a tmux node and shows them on a k9s screen.
 
-- **obp-node**: a [Virtual Kubelet](https://github.com/virtual-kubelet/virtual-kubelet)
-  provider that registers a tmux server as a Kubernetes node, so coding agents run as pods:
-  `kubectl logs` reads the agent, `kubectl exec` acts on it, and the scheduler, RBAC and audit of
-  the cluster apply to it;
-- the `obp.io/v1alpha1` API types in `api/v1alpha1`;
-- **obp-operator**: the controller-runtime operator that reconciles them.
+It holds four things:
 
-It is one of three repositories:
+  - `obp-node`: a Virtual Kubelet provider
+    (https://github.com/virtual-kubelet/virtual-kubelet) that registers a tmux
+    server as a Kubernetes node. `kubectl logs` reads an agent, `kubectl exec` acts on it,
+    and the cluster's scheduler, RBAC and audit apply to it.
+  - `obp-operator`: the controller-runtime operator that turns Tasks into
+    agent pods.
+  - `api/v1alpha1`: the `obp.io/v1alpha1` types both are built on.
+  - `o1p`: the command that opens the screen, in `o1p/`. It is the same kind
+    of program as k9s and needs k9s installed: it starts k9s with its own
+    configuration.
 
-- [obp](https://github.com/isdg/obp): the CLI and the agent driver the node calls for
-  every tmux and Claude Code operation.
-- **o5srm**: this repository.
-- [o6s](https://github.com/isdg/o6s): the k9s configuration.
+o1p calls obp, never the reverse: the node runs `obp node <verb>` for every
+tmux and Claude Code operation. The interfaces between the two repositories
+are written down in obp's `docs/contract.md`.
 
-The interfaces between them are written down in obp's `docs/contract.md`.
 
-## API
+-------------------------------------------------------------------------------
+BUILD
+-------------------------------------------------------------------------------
 
-Task (`tk`), AgentRole (`ar`), Workspace (`ws`) and Approval (`ap`) are Go types with kubebuilder
-markers. `make generate manifests` writes their deep-copy code and the CRDs in `config/crd/bases`;
-`make verify` fails when either is stale. Approval's CEL rules hold for every writer: kind and
-subject are immutable, a decision is final, and approving a menu needs a choice from 1 to 9.
+    > make build test
 
-`make test` runs the API tests against a real kube-apiserver and etcd from envtest; without
-`KUBEBUILDER_ASSETS`, `go test` skips them.
+The programs land in `bin/`. `make test` runs the API tests against a real
+kube-apiserver and etcd from envtest; without `KUBEBUILDER_ASSETS`, a bare
+`go test` skips them.
 
-## obp-operator
+-------------------------------------------------------------------------------
+SCREEN
+-------------------------------------------------------------------------------
 
-```sh
-make build
-bin/obp-operator --kubeconfig ~/.local/state/obp/kubeconfig
-```
+Install k9s, then link the configuration and the command:
 
-It marks every new Task `Pending`, then creates its agent pod: labelled `obp.io/agent=true`
-and `obp.io/task`, owned by the Task (deleting the Task deletes the agent), scheduled onto the
-tmux node, with the AgentRole's model, permission mode, prompt and tools as Claude Code flags and
-the Task's uid as its session id. The Task moves to `Implementing` with `Scheduled=True`. When its
-AgentRole or Workspace is missing it stays `Pending` with `Scheduled=False` and the reason, and is
-scheduled as soon as the missing object is created. There is no worktree isolation yet: the agent
-works in the Workspace's repo, and Claude Code's own permission prompts still apply. Its permissions are
-generated from kubebuilder markers into `config/rbac/role.yaml`. `--leader-elect` takes a Lease so
-only one operator reconciles; the metrics endpoint is off unless `--metrics-bind-address` is set.
-Like the node, it reads only the kubeconfig it is given, never `~/.kube/config`.
+    > o1p/install.sh
+    > ln -s "$PWD/o1p/o1p" ~/.local/bin/o1p
 
-## obp-node
+`install.sh` links the YAML files into `~/.config/o1p`, or `$O1P_CONFIG_DIR`,
+one by one: k9s writes its own state into the same directory.
 
-The node registers, carries the `type=obp-tmux` label and the
-`virtual-kubelet.io/provider=obp:NoSchedule` taint, and serves an authenticated node API.
+Open it:
 
-Each pod runs as one tmux pane, opened through `obp node spawn` and tagged with the pod uid.
-A pod's command and args are the pane's argv; without a command, the image names the agent runtime
-(`claude`) and args follow it. The `obp.io/worktree` annotation is the working directory.
-A pane that closes turns its pod `Succeeded` with reason `PaneClosed`; a deleted pod's pane is
-killed and it reports `Killed`. Every two seconds the node also reads each agent's screen and sets
-the `obp.io/AwaitingApproval`, `obp.io/AwaitingInput` and `obp.io/Idle` pod conditions,
-with the question as the message, so `kubectl wait --for=condition=obp.io/AwaitingApproval`
-works.
+    > o1p
+    > o1p -c ag
 
-`kubectl logs` returns the agent's screen and scrollback (`--tail`, `--limit-bytes`), and
-`--follow` streams it, printing only the lines that appear. `--previous` and `--timestamps` are
-refused, since a screen capture has neither. Session transcripts become the log source later.
+The second form opens on the agents view. The views:
 
-`kubectl exec <pod> -- obp:approve [N]` answers an approval menu and fails when none is
-showing; `obp:cancel`, `obp:interrupt` and `obp:send <text>` act on the agent. Any
-other command runs in the pod's worktree and returns its exit code. Interactive `exec -t`,
-`kubectl attach` and headless pods are not implemented yet.
+    :ag    agent pods, the ones labelled `obp.io/agent=true`, with their
+           state, the live question and their task
+    :tk    Tasks and their phase
+    :ap    Approvals
+    :ar    AgentRoles
+    :ws    Workspaces
 
-Virtual Kubelet removes a deleted pod only after its grace period, so agent pods should set a short
-`terminationGracePeriodSeconds`; the obp operator does.
+The STATE column is the reason of the `obp.io/Idle` pod condition: every
+`obp.io/*` condition the node sets carries the raw agent state there.
 
-## Build and run
+`o1p` reads the kubeconfig at `~/.local/state/obp/kubeconfig`, or
+`$OBP_KUBECONFIG`, and exports it as `KUBECONFIG`: plugins run `kubectl` as
+child processes, so they reach the obp cluster and never your default context.
 
-```sh
-make build test
-bin/obp-node --kubeconfig ~/.local/state/obp/kubeconfig --client-ca-file <cluster-ca.crt> \
-  --helper ~/.cargo/bin/obp
-```
+It wears the skin your own k9s selects, so changing your k9s theme changes
+o1p too; `O1P_SKIN=<name>` picks another for o1p alone. `install.sh` links
+your k9s `skins` directory, looked up in `$K9S_CONFIG_DIR`, then
+`$XDG_CONFIG_HOME/k9s`, then `~/Library/Application Support/k9s`.
 
-The node checks at start that the helper speaks the same contract version.
+For a tmux popup, bind a free key in your `~/.tmux.conf`; obp's README
+already uses o and O:
 
-`--kubeconfig` is required: the node never falls back to `~/.kube/config`. `--client-ca-file` is
-required too, because the node API executes commands in agents and must not be open to every local
-process.
+    bind-key K display-popup -E -w 100% -h 100% "o1p -c ag"
 
-## Node API authentication
+-------------------------------------------------------------------------------
+NODE
+-------------------------------------------------------------------------------
 
-Callers authenticate like they do to a kubelet: a client certificate signed by the cluster CA, or a
-bearer token checked with a TokenReview. Every request is then authorized with a
-SubjectAccessReview on `nodes/<subresource>` for this node. The API server must therefore be
-started with `--kubelet-client-certificate` and `--kubelet-client-key`, which `obp up` sets.
+    > bin/obp-node --kubeconfig ~/.local/state/obp/kubeconfig \
+        --client-ca-file <cluster-ca.crt> --helper ~/.cargo/bin/obp
+
+  - `--kubeconfig` is required: the node never falls back to
+    `~/.kube/config`.
+  - `--client-ca-file` is required: the node API executes commands in agents
+    and must not be open to every local process.
+  - `--helper` is the obp binary. The node checks at start that it speaks the
+    same contract version.
+
+The node carries the `type=obp-tmux` label and the
+`virtual-kubelet.io/provider=obp:NoSchedule` taint.
+
+Each pod runs as one tmux pane, opened through `obp node spawn` and tagged
+with the pod uid. A pod's command and args are the pane's argv; without a
+command, the image names the agent runtime (`claude`) and args follow it. The
+`obp.io/worktree` annotation is the working directory. A pane that closes
+turns its pod `Succeeded` with reason `PaneClosed`; a deleted pod's pane is
+killed and it reports `Killed`.
+
+Every two seconds the node reads each agent's screen and sets the
+`obp.io/AwaitingApproval`, `obp.io/AwaitingInput` and `obp.io/Idle` pod
+conditions, with the question as the message, so you can wait on one:
+
+    > kubectl wait --for=condition=obp.io/AwaitingApproval pod/<pod>
+
+`kubectl logs` returns the agent's screen and scrollback (`--tail`,
+`--limit-bytes`), and `--follow` streams it, printing only the lines that
+appear. `--timestamps` stamps each line with the time the node read it, all a
+screen capture can say. `--previous` is refused: a pane has no previous
+container. Session transcripts become the log source later.
+
+`kubectl exec <pod> -- <command>` acts on the agent:
+
+    obp:approve [N]    answer an approval menu; fails when none is showing
+    obp:cancel         send Escape to the prompt
+    obp:interrupt      interrupt the running turn
+    obp:send <text>    type a message and submit it
+    anything else      run in the pod's worktree, returning its exit code
+
+Interactive `exec -t`, `kubectl attach` and headless pods are not implemented
+yet.
+
+Virtual Kubelet removes a deleted pod only after its grace period, so give
+agent pods a short `terminationGracePeriodSeconds`; the operator does.
+
+Callers authenticate to the node API as they do to a kubelet: a client
+certificate signed by the cluster CA, or a bearer token checked with a
+TokenReview. Every request is then authorized with a SubjectAccessReview on
+`nodes/<subresource>` for this node. So the API server must be started with
+`--kubelet-client-certificate` and `--kubelet-client-key`.
+
+-------------------------------------------------------------------------------
+OPERATOR
+-------------------------------------------------------------------------------
+
+    > bin/obp-operator --kubeconfig ~/.local/state/obp/kubeconfig
+
+It marks every new Task `Pending`, then creates its agent pod: labelled
+`obp.io/agent=true` and `obp.io/task`, owned by the Task (deleting the Task
+deletes the agent), scheduled onto the tmux node, with the AgentRole's model,
+permission mode, prompt and tools as Claude Code flags and the Task's uid as
+its session id. The Task moves to `Implementing` with `Scheduled=True`.
+
+When its AgentRole or Workspace is missing, a Task stays `Pending` with
+`Scheduled=False` and the reason, and is scheduled as soon as the missing
+object is created. There is no worktree isolation yet: the agent works in the
+Workspace's repo, and Claude Code's own permission prompts still apply.
+
+`--leader-elect` takes a Lease so only one operator reconciles; the metrics
+endpoint is off unless `--metrics-bind-address` is set. Like the node, the
+operator reads only the kubeconfig it is given.
+
+-------------------------------------------------------------------------------
+API
+-------------------------------------------------------------------------------
+
+Task (`tk`), AgentRole (`ar`), Workspace (`ws`) and Approval (`ap`) are Go
+types with kubebuilder markers. After changing one, or an RBAC marker:
+
+    > make generate manifests
+
+That writes the deep-copy code, the CRDs in `config/crd/bases` and the
+operator's role in `config/rbac/role.yaml`; `make verify` fails when any is
+stale. Approval's CEL rules hold for every writer: kind and subject are
+immutable, a decision is final, and approving a menu needs a choice from 1
+to 9.
