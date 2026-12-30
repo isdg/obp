@@ -182,7 +182,7 @@ check "-h is no mistake" is "$code" 0
 check "-h shows the usage" says 'usage: obp-kube up'
 
 # --- names
-for bad in a.b a:b 'a\b' 'a;b' $'a\tb'; do
+for bad in a.b a:b 'a\b' 'a;b' $'a\tb' 'C#' '#S' '$1'; do
   run up -d -S "$tmp/a" -s "$bad"
   check "session $bad is refused" is "$code" 1
   check "session $bad: why" says "tmux can't address"

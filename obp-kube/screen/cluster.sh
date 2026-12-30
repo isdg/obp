@@ -480,9 +480,9 @@ up() {
   case "$name" in */*) die "a server name has no slash: use -S $name" ;; esac
 
   case "$session" in
-  *[.:\\\;]* | *[[:cntrl:]]*)
+  *[.:\\\;#]* | \$* | *[[:cntrl:]]*)
     die "tmux can't address a session named $(printf '%q' "$session"):" \
-      "leave out . : ; \\ and control characters" ;;
+      "leave out . : ; # \\ and control characters, and \$ at the start" ;;
   esac
   namespace="$(dns_label "$session")"
   [ -n "$namespace" ] ||
