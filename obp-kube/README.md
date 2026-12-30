@@ -1,8 +1,7 @@
-O1P
-===
+OBP-KUBE
+========
 
-o1p is the Kubernetes side of obp (https://github.com/isdg/obp), the
-orchestrator bus plane: obp shortened the way Kubernetes becomes k8s. It runs
+obp-kube is the Kubernetes side of obp, the orchestrator bus plane. It runs
 coding agents as pods on a tmux node and shows them on a k9s screen.
 
 It holds four things:
@@ -14,13 +13,14 @@ It holds four things:
   - `obp-operator`: the controller-runtime operator that turns Tasks into
     agent pods.
   - `api/v1alpha1`: the `obp.io/v1alpha1` types both are built on.
-  - `o1p`: the command that opens the screen, in `o1p/`. It is the same kind
-    of program as k9s and needs k9s installed: it starts k9s with its own
-    configuration.
+  - `obp-kube`: the command that opens the screen, in `screen/`. It is the
+    same kind of program as k9s and needs k9s installed: it starts k9s with
+    its own configuration.
 
-o1p calls obp, never the reverse: the node runs `obp node <verb>` for every
-tmux and Claude Code operation. The interfaces between the two repositories
-are written down in obp's `docs/contract.md`.
+obp-kube calls obp, never the reverse: the node runs `obp node <verb>` for
+every tmux and Claude Code operation. The interfaces between the two are
+written down in `../docs/contract.md`. Run the commands below in this
+directory.
 
 
 -------------------------------------------------------------------------------
@@ -39,16 +39,17 @@ SCREEN
 
 Install k9s, then link the configuration and the command:
 
-    > o1p/install.sh
-    > ln -s "$PWD/o1p/o1p" ~/.local/bin/o1p
+    > screen/install.sh
+    > ln -s "$PWD/screen/obp-kube" ~/.local/bin/obp-kube
 
-`install.sh` links the YAML files into `~/.config/o1p`, or `$O1P_CONFIG_DIR`,
-one by one: k9s writes its own state into the same directory.
+`install.sh` links the YAML files into `~/.config/obp-kube`, or
+`$OBP_KUBE_CONFIG_DIR`, one by one: k9s writes its own state into the same
+directory.
 
 Open it:
 
-    > o1p
-    > o1p -c ag
+    > obp-kube
+    > obp-kube -c ag
 
 The second form opens on the agents view. The views:
 
@@ -62,19 +63,20 @@ The second form opens on the agents view. The views:
 The STATE column is the reason of the `obp.io/Idle` pod condition: every
 `obp.io/*` condition the node sets carries the raw agent state there.
 
-`o1p` reads the kubeconfig at `~/.local/state/obp/kubeconfig`, or
+`obp-kube` reads the kubeconfig at `~/.local/state/obp/kubeconfig`, or
 `$OBP_KUBECONFIG`, and exports it as `KUBECONFIG`: plugins run `kubectl` as
 child processes, so they reach the obp cluster and never your default context.
 
 It wears the skin your own k9s selects, so changing your k9s theme changes
-o1p too; `O1P_SKIN=<name>` picks another for o1p alone. `install.sh` links
-your k9s `skins` directory, looked up in `$K9S_CONFIG_DIR`, then
-`$XDG_CONFIG_HOME/k9s`, then `~/Library/Application Support/k9s`.
+obp-kube too; `OBP_KUBE_SKIN=<name>` picks another for obp-kube alone.
+`install.sh` links your k9s `skins` directory, looked up in
+`$K9S_CONFIG_DIR`, then `$XDG_CONFIG_HOME/k9s`, then
+`~/Library/Application Support/k9s`.
 
 For a tmux popup, bind a free key in your `~/.tmux.conf`; obp's README
 already uses o and O:
 
-    bind-key K display-popup -E -w 100% -h 100% "o1p -c ag"
+    bind-key K display-popup -E -w 100% -h 100% "obp-kube -c ag"
 
 -------------------------------------------------------------------------------
 NODE

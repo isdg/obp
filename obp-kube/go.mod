@@ -1,4 +1,4 @@
-module github.com/isdg/o1p
+module github.com/isdg/obp/obp-kube
 
 go 1.27.1
 

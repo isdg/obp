@@ -2,7 +2,7 @@ package node
 
 import (
 	"crypto/x509"
-	"github.com/isdg/o1p/internal/contract"
+	"github.com/isdg/obp/obp-kube/internal/contract"
 	"strings"
 	"testing"
 	"time"

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/isdg/o1p/internal/helper"
+	"github.com/isdg/obp/obp-kube/internal/helper"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )

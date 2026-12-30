@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/isdg/o1p/internal/contract"
-	"github.com/isdg/o1p/internal/helper"
+	"github.com/isdg/obp/obp-kube/internal/contract"
+	"github.com/isdg/obp/obp-kube/internal/helper"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/virtual-kubelet/virtual-kubelet/errdefs"
 	"github.com/virtual-kubelet/virtual-kubelet/node/api"

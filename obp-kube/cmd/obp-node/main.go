@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/isdg/o1p/internal/node"
+	"github.com/isdg/obp/obp-kube/internal/node"
 )
 
 func main() {

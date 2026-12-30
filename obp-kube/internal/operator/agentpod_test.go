@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/isdg/o1p/api/v1alpha1"
-	"github.com/isdg/o1p/internal/contract"
+	v1 "github.com/isdg/obp/obp-kube/api/v1alpha1"
+	"github.com/isdg/obp/obp-kube/internal/contract"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )

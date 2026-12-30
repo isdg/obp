@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/isdg/o1p/internal/helper"
+	"github.com/isdg/obp/obp-kube/internal/helper"
 	"github.com/virtual-kubelet/virtual-kubelet/errdefs"
 	"github.com/virtual-kubelet/virtual-kubelet/node/api"
 	utilexec "k8s.io/utils/exec"
