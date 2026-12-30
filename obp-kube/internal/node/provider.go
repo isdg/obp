@@ -278,9 +278,30 @@ func (p *provider) terminated(pod *corev1.Pod, reason string) *corev1.Pod {
 	return out
 }
 
-func (p *provider) UpdatePod(context.Context, *corev1.Pod) error { return nil }
+// UpdatePod has nothing to change in an agent at work. But Virtual Kubelet knows
+// pods by name only, so a new pod can arrive here as an update of the old one.
+func (p *provider) UpdatePod(ctx context.Context, pod *corev1.Pod) error {
+	known, err := p.GetPod(ctx, pod.Namespace, pod.Name)
+	if err != nil || known.UID == pod.UID {
+		return nil
+	}
+	if _, err := p.close(ctx, known); err != nil {
+		return err
+	}
+	return p.CreatePod(ctx, pod)
+}
 
 func (p *provider) DeletePod(ctx context.Context, pod *corev1.Pod) error {
+	known, err := p.close(ctx, pod)
+	if err != nil {
+		return err
+	}
+	p.publish(p.terminated(known, "Killed"))
+	return nil
+}
+
+// close kills pod's pane and forgets it, and returns what was known of it.
+func (p *provider) close(ctx context.Context, pod *corev1.Pod) (*corev1.Pod, error) {
 	k := key(pod.Namespace, pod.Name)
 	p.tmux.Lock()
 	defer p.tmux.Unlock()
@@ -292,7 +313,7 @@ func (p *provider) DeletePod(ctx context.Context, pod *corev1.Pod) error {
 	}
 	p.mu.Unlock()
 	if err := helper.Kill(ctx, p.helper, string(pod.UID)); err != nil {
-		return err
+		return nil, err
 	}
 	p.mu.Lock()
 	known := p.pods[k]
@@ -301,8 +322,7 @@ func (p *provider) DeletePod(ctx context.Context, pod *corev1.Pod) error {
 	if known == nil {
 		known = pod
 	}
-	p.publish(p.terminated(known, "Killed"))
-	return nil
+	return known, nil
 }
 
 func (p *provider) GetPod(_ context.Context, ns, name string) (*corev1.Pod, error) {

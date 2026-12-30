@@ -350,6 +350,27 @@ func TestAPodDeletedWhileItWaitsIsNeverOpened(t *testing.T) {
 	}
 }
 
+func TestAPodMadeAgainReplacesItsNamesake(t *testing.T) {
+	f := newFakeTmux()
+	p, seen := newTestProvider(f)
+	_ = p.CreatePod(context.Background(), agentPod("u1"))
+	again := agentPod("u2")
+	again.Name = "worker-u1"
+	for range 2 {
+		if err := p.UpdatePod(context.Background(), again); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, old := f.panes["u1"]; old || f.spawns != 2 || len(f.panes) != 1 {
+		t.Errorf("spawns %d, panes %v", f.spawns, f.panes)
+	}
+	for _, pod := range *seen {
+		if pod.Status.Phase != corev1.PodRunning {
+			t.Errorf("the new pod was told of the old one's end: %+v", pod.Status)
+		}
+	}
+}
+
 func TestOneStuckPodHoldsNobodyUp(t *testing.T) {
 	f := newFakeTmux()
 	client := fake.NewClientset(namespace("platform", nil))
