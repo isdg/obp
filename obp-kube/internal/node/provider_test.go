@@ -27,6 +27,8 @@ type fakeTmux struct {
 	next   int
 	// failing is how many of the next calls to a verb fail.
 	failing map[string]int
+	// listed runs once, between a listing of the panes and its reply.
+	listed func()
 }
 
 func newFakeTmux() *fakeTmux {
@@ -94,6 +96,12 @@ func (f *fakeTmux) Call(_ context.Context, verb string, req, resp any) error {
 		out := []helper.Pane{}
 		for uid := range f.panes {
 			out = append(out, helper.Pane{UID: uid, Pane: "%" + uid})
+		}
+		if then := f.listed; then != nil {
+			f.listed = nil
+			f.mu.Unlock()
+			then()
+			f.mu.Lock()
 		}
 		return reply(out)
 	}
@@ -339,6 +347,18 @@ func condition(pod *corev1.Pod, t corev1.PodConditionType) corev1.PodCondition {
 		}
 	}
 	return corev1.PodCondition{}
+}
+
+func TestAnAgentStartedDuringASyncIsNotTakenForAClosedOne(t *testing.T) {
+	f := newFakeTmux()
+	p, seen := newTestProvider(f)
+	f.listed = func() { _ = p.CreatePod(context.Background(), agentPod("u1")) }
+	if err := p.sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if last := (*seen)[len(*seen)-1]; last.Status.Phase != corev1.PodRunning {
+		t.Errorf("a live agent was written off: %+v", last.Status)
+	}
 }
 
 func TestAnApprovalMenuSurfacesAsAConditionWithTheQuestion(t *testing.T) {

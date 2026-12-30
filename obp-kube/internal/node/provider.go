@@ -268,8 +268,21 @@ func (p *provider) watch(ctx context.Context, every time.Duration) {
 	}
 }
 
+// uids maps the key of every pod on the node to its uid.
+func (p *provider) uids() map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make(map[string]string, len(p.pods))
+	for k, pod := range p.pods {
+		out[k] = string(pod.UID)
+	}
+	return out
+}
+
 // sync reports every pod whose pane has closed as terminated and forgets it.
 func (p *provider) sync(ctx context.Context) error {
+	// Taken first: a pod created during the listing has a pane it may not show.
+	known := p.uids()
 	panes, err := helper.ListPanes(ctx, p.helper)
 	if err != nil {
 		return err
@@ -280,8 +293,8 @@ func (p *provider) sync(ctx context.Context) error {
 	}
 	var gone []*corev1.Pod
 	p.mu.Lock()
-	for k, pod := range p.pods {
-		if !live[string(pod.UID)] {
+	for k, uid := range known {
+		if pod, ok := p.pods[k]; ok && string(pod.UID) == uid && !live[uid] {
 			gone = append(gone, pod)
 			delete(p.pods, k)
 		}
@@ -296,13 +309,7 @@ func (p *provider) sync(ctx context.Context) error {
 
 // refreshStates reads each live agent's screen and publishes the pods whose state changed.
 func (p *provider) refreshStates(ctx context.Context) {
-	p.mu.Lock()
-	uids := make(map[string]string, len(p.pods))
-	for k, pod := range p.pods {
-		uids[k] = string(pod.UID)
-	}
-	p.mu.Unlock()
-	for k, uid := range uids {
+	for k, uid := range p.uids() {
 		st, err := helper.State(ctx, p.helper, uid)
 		if err != nil {
 			continue
