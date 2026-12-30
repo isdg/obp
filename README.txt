@@ -294,6 +294,24 @@ claude plugin test plugin runs its tests. The plugin API it uses (function
 hooks) is early access and can change between Claude Code releases.
 
 -------------------------------------------------------------------------------
+OBP-KUBE: AGENTS AS KUBERNETES PODS
+-------------------------------------------------------------------------------
+
+obp-kube/ is the Kubernetes side of obp, written in Go: an operator that turns
+a Task into an agent pod, a node that opens each pod as a tmux window, and a
+k9s screen that shows them. It is optional: it calls obp, never the reverse,
+so everything above works without Go or Kubernetes, and the tmux plugin does
+not build it.
+
+Its checks need Go; the tests download a kube-apiserver and etcd the first
+time:
+
+    > make -C obp-kube build test vet verify
+
+obp-kube/README.md says how to install and run it, docs/contract.md what the
+two sides agree on.
+
+-------------------------------------------------------------------------------
 MAINTENANCE
 -------------------------------------------------------------------------------
 
@@ -318,6 +336,9 @@ FILES
     crates/obp/src/ui.rs              the fzf agent plane (binds + auto-refresh
                                       loop) and window opener
     crates/obp/src/tmux.rs            tmux + fzf helpers
+    plugin/                           obp-probe, the Claude Code plugin
+    obp-kube/                         the Kubernetes side, in Go
+    docs/contract.md                  what obp and obp-kube agree on
 
 -------------------------------------------------------------------------------
 POSSIBLE ENHANCEMENTS

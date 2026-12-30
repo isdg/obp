@@ -60,5 +60,11 @@ Notes:
   scanner and the approve guard share them; fix classification there.
 - `plugin/` is the `obp-probe` Claude Code plugin (contract §5); keep
   `claude plugin validate plugin` and `claude plugin test plugin` green.
+- `obp-kube/` is the Kubernetes side, in Go: operator, node and k9s screen. It
+  calls `obp`, never the reverse: nothing in `crates/` may need Go or
+  Kubernetes. Keep `make -C obp-kube build test vet verify` green and
+  `gofmt -l obp-kube` empty.
+- `docs/contract.md` is the boundary between the two: a change to what they
+  share changes it in the same commit.
 - `crates/obp/src/scan.rs` enumerates panes; `crates/obp/src/spawn.rs`/`review.rs`/`revise.rs`/
   `fork.rs`/`wait.rs` are the loop verbs; `crates/obp/src/state.rs` is the per-slug store.

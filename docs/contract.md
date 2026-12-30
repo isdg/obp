@@ -1,11 +1,14 @@
 # obp contract v0
 
-The interfaces between the two repositories: **obp** (Rust: CLI, the `obp node` helper, agent
-driver) and **obp-kube** (the Kubernetes side of obp: the `obp.io` API types, the operator
-`obp-operator`, `obp-node`, the Virtual Kubelet provider run once per tmux server, and the `obp-kube`
-screen, which runs k9s with its own configuration). obp-kube calls obp, never the reverse.
-Anything not written here is private to one repo. v0 is a draft and changes in place; the version
-is bumped from v1 on, when a change would break a released side.
+The interfaces between the two halves of this repository: **obp** (`crates/`,
+Rust: the CLI, the `obp node` helper, the agent driver) and **obp-kube**
+(`obp-kube/`, Go: the `obp.io` API types, the operator `obp-operator`,
+`obp-node`, the Virtual Kubelet provider run once per tmux server, and the
+`obp-kube` screen, which runs k9s with its own configuration). obp-kube calls
+obp, never the reverse: obp builds and works without Go or Kubernetes.
+Anything not written here is private to one half. v0 is a draft and changes in
+place; the version is bumped from v1 on, when a change would break a released
+side.
 
 ## 1. Cluster access
 
