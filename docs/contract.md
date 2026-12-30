@@ -28,8 +28,10 @@ Kubernetes maps to tmux:
 | Pod | window |
 
 A namespace can't hold a slash, so session `local/obs` is namespace
-`local-obs` with `obp.io/session: local/obs`. The value is a tmux session name
-as tmux keeps it: no `.` and no `:`. The node reads it when it opens an agent
+`local-obs` with `obp.io/session: local/obs`. The value is a session name that
+tmux keeps and finds again: without `.`, `:`, `;`, `#`, `\` and control
+characters, and without `$` at the start. `obp-kube up` and `obp node spawn`
+refuse any other. The node reads it when it opens an agent
 and waits until it can: an agent never opens in the wrong session. Session
 `obp-system` belongs to obp-kube's services, and `obp-kube down` closes it: an
 agent that would open there waits until its namespace names another.
@@ -119,9 +121,11 @@ user's own server the way a missing `TMUX_TMPDIR` does.
 looked never receives a keystroke. `spawn` opens a detached window in
 `session`, creating the session with the agent as its first window when it
 does not exist. It asks for the uid and the session, opens the pane and sets
-`@obp_uid` in one tmux call, which no other client can interrupt: any number of
-spawns may run at once, and a helper killed halfway leaves no agent without its
-uid. `env` is set in the pane's
+`@obp_uid` in one tmux call, which no other client can interrupt. It answers
+once the pane it opened carries the uid, whatever hooks the user has, so any
+number of spawns may run at once. A helper killed halfway leaves no agent
+without its uid, unless a hook of the user's opens a pane or waits just then.
+`env` is set in the pane's
 environment, which is how `OBP_POD_UID` (§5) reaches the probe. A pane whose
 process exits disappears from `list-panes`; the node reports that pod as terminated.
 

@@ -18,6 +18,8 @@ use std::process::{Command, ExitCode, Stdio};
 
 pub const CONTRACT: &str = "v0";
 const UID_OPTION: &str = "@obp_uid";
+/// Starts the line on which a spawn script lists the tagged panes.
+const TAGGED: &str = "tagged ";
 /// Exact tmux socket to use instead of the default server; passed as `-S`, which has no fallback.
 const SOCKET_ENV: &str = "OBP_TMUX_SOCKET";
 
@@ -152,9 +154,10 @@ fn tmux<S: AsRef<str>>(args: &[S]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
-/// Run a script of tmux commands and return its trimmed output. The client has
-/// a process group of its own, so that a signal to this one can't cut it short.
-fn tmux_script(script: &str) -> Result<String> {
+/// Run a script of tmux commands and return what it printed, output and errors.
+/// Its client has a process group of its own, so that a signal to this one
+/// can't cut it short.
+fn tmux_script(script: &str) -> Result<(String, String)> {
     let mut child = tmux_command()
         .args(["start-server", ";", "source-file", "-"])
         .process_group(0)
@@ -166,45 +169,86 @@ fn tmux_script(script: &str) -> Result<String> {
     // Dropped at the end of the statement: tmux reads to EOF before it runs any.
     let sent = child.stdin.take().expect("piped stdin").write_all(script.as_bytes());
     let out = child.wait_with_output().context("running tmux")?;
-    if !out.status.success() {
-        bail!("tmux: {}", String::from_utf8_lossy(&out.stderr).trim());
+    let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+    if out.stderr.is_empty() {
+        sent.context("writing to tmux")?;
     }
-    sent.context("writing to tmux")?;
-    Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+    Ok((text(&out.stdout), text(&out.stderr)))
 }
 
 fn spawn(r: &SpawnReq) -> Result<String> {
     if r.argv.is_empty() {
         bail!("argv is empty");
     }
-    if r.session.starts_with('$') || r.session.contains([':', '.']) {
+    if !tmux_keeps(&r.session) {
         bail!("tmux can't address a session named {:?}", r.session);
     }
-    let out = tmux_script(&spawn_script(r))?;
-    let pane = out.split_whitespace().next().filter(|p| p.starts_with('%'));
-    Ok(pane.with_context(|| format!("tmux opened no pane: {out:?}"))?.to_string())
+    // Not the exit status: a hook of the user's that fails sets it too.
+    let (out, errors) = tmux_script(&spawn_script(r))?;
+    let opened = out.lines().next().filter(|l| l.starts_with('%'));
+    let tagged: Vec<&str> = match out.lines().last().and_then(|l| l.strip_prefix(TAGGED)) {
+        Some(panes) => panes.split_whitespace().collect(),
+        None => Vec::new(),
+    };
+    match (opened, tagged.first().copied()) {
+        (Some(pane), _) if tagged != [pane] => {
+            retag(&r.uid, pane, &tagged)?;
+            Ok(pane.to_string())
+        }
+        (Some(pane), _) | (None, Some(pane)) => Ok(pane.to_string()),
+        (None, None) => bail!("tmux opened no pane: {errors}"),
+    }
 }
 
-/// The tmux script that opens `r` detached, tags its pane and prints the pane's
-/// id, or only prints it when `uid` runs already. tmux runs a script without
-/// letting another client in between, so what it asks still holds when it acts.
+/// Whether tmux keeps `name` for a session and finds it again. The rule is in
+/// the contract (§2); `obp-kube up` has the same.
+fn tmux_keeps(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('$')
+        && !name.contains(|c: char| c.is_control() || ".:;#\\".contains(c))
+}
+
+/// Move the tag to `pane`, which was opened, from `tagged`, which the script
+/// took for it: a hook that opens panes, or waits, can come between.
+fn retag(uid: &str, pane: &str, tagged: &[&str]) -> Result<()> {
+    match tmux(&["set-option", "-p", "-t", pane, UID_OPTION, uid]) {
+        Err(e) if !e.to_string().contains("can't find pane") => return Err(e),
+        _ => {} // or its agent has ended already
+    }
+    let still = format!("#{{==:#{{{UID_OPTION}}},{}}}", operand(uid));
+    for other in tagged.iter().filter(|p| **p != pane) {
+        let untag = format!("set-option -p -u -t {other} {UID_OPTION}");
+        // Unless its own spawn has tagged it meanwhile, or it has closed.
+        let _ = tmux(&["if-shell", "-F", "-t", other, &still, &untag]);
+    }
+    Ok(())
+}
+
+/// The tmux script that opens `r` detached and tags its pane, unless `uid` runs
+/// already. It prints the id of a pane it opened, and last which panes have the
+/// tag. tmux runs a script without letting another client in between, so what
+/// it asks still holds when it acts.
 fn spawn_script(r: &SpawnReq) -> String {
-    let running = quote(&format!(
+    let panes = format!(
         "#{{S:#{{W:#{{P:#{{?#{{==:#{{{UID_OPTION}}},{}}},#{{pane_id}} ,}}}}}}}}",
         operand(&r.uid)
-    ));
+    );
+    let running = quote(&panes);
     let has_session =
         quote(&format!("#{{S:#{{?#{{==:#{{session_name}},{}}},1,}}}}", operand(&r.session)));
     let window = open_script(r, "new-window -a", &format!("={}:{{end}}", r.session));
     let new = format!("new-session -s {}", quote(&literal(&r.session)));
     let session = open_script(r, &new, &format!("={}:", r.session));
     format!(
-        "if-shell -F {running} {{ display-message -p {running} }} \
-         {{ if-shell -F {has_session} {{ {window} }} {{ {session} }} }}\n"
+        "if-shell -F {running} {{ }} \
+         {{ if-shell -F {has_session} {{ {window} }} {{ {session} }} }}\n\
+         display-message -p {}\n",
+        quote(&format!("{TAGGED}{panes}")),
     )
 }
 
-/// `target` is where the pane is once it is open.
+/// `target` is where the pane is once it is open, hooks aside. A tag that is
+/// there already stays: it can only be another agent's.
 fn open_script(r: &SpawnReq, verb: &str, target: &str) -> String {
     let mut a = vec![verb.to_string(), "-d -P -F".into(), quote("#{pane_id}")];
     if verb.starts_with("new-window") {
@@ -216,7 +260,7 @@ fn open_script(r: &SpawnReq, verb: &str, target: &str) -> String {
     }
     a.push("--".into());
     a.extend(r.argv.iter().map(|s| quote(s)));
-    a.push(format!("; set-option -p -t {} {UID_OPTION} {}", quote(target), quote(&r.uid)));
+    a.push(format!("; set-option -p -oq -t {} {UID_OPTION} {}", quote(target), quote(&r.uid)));
     a.join(" ")
 }
 
@@ -384,11 +428,11 @@ mod tests {
             concat!(
                 r##"{ new-window -a -d -P -F "\043\173pane_id\175" -t "=demo:\173end\175" "##,
                 r##"-n "agent-a" -c "/w" -e "OBP_POD_UID=u1" -- "claude" "-p" "go" "##,
-                r##"; set-option -p -t "=demo:\173end\175" @obp_uid "u1" }"##,
+                r##"; set-option -p -oq -t "=demo:\173end\175" @obp_uid "u1" }"##,
             )
         ), "{a}");
         assert!(a.contains(r##"{ new-session -s "demo" -d -P -F "\043\173pane_id\175" -n "agent-a""##), "{a}");
-        assert!(a.ends_with("; set-option -p -t \"=demo:\" @obp_uid \"u1\" } }\n"), "{a}");
+        assert!(a.contains("; set-option -p -oq -t \"=demo:\" @obp_uid \"u1\" } }\n"), "{a}");
     }
 
     #[test]
@@ -402,7 +446,7 @@ mod tests {
 
     #[test]
     fn spawn_refuses_a_session_tmux_cannot_address() {
-        for name in ["a:b", "a.b", "$1"] {
+        for name in ["", "a:b", "a.b", "$1", "team\\api", "C#", "a;b", "a\tb", "a\u{85}b"] {
             let e = dispatch(Verb::Spawn, &json!({"uid": "u", "session": name, "name": "n",
                 "cwd": "/", "argv": ["x"]}).to_string());
             assert!(e.unwrap_err().to_string().contains("can't address"), "{name}");

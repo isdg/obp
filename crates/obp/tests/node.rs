@@ -58,6 +58,23 @@ impl Tmux {
         tags.lines().map(String::from).collect()
     }
 
+    /// Each tagged pane: its id, its uid and the script of its agent.
+    fn agents(&self) -> Vec<String> {
+        let all = self.tmux(&["list-panes", "-a", "-F", "#{pane_id} #{@obp_uid} #{pane_start_command}"]);
+        all.lines()
+            .filter(|l| l.split(' ').nth(1).is_some_and(|uid| !uid.is_empty()))
+            .map(|l| l.replace("sh -c ", "").replace('"', ""))
+            .collect()
+    }
+
+    /// What `agents` says when only `uid` runs, on the pane that was opened.
+    fn started(&self, uid: &str, seconds: u32) -> Vec<String> {
+        let all = self.tmux(&["list-panes", "-a", "-F", "#{pane_id} #{pane_start_command}"]);
+        let end = format!("sh -c \"exec sleep {seconds}\"");
+        let pane = all.lines().find_map(|l| l.strip_suffix(&end)).unwrap_or_default();
+        vec![format!("{pane}{uid} exec sleep {seconds}")]
+    }
+
     fn node(&self, verb: &str, req: Value) -> (bool, Value) {
         let mut child = {
             let _one_at_a_time = FORK.lock().unwrap();
@@ -166,6 +183,68 @@ fn a_spawn_cut_short_leaves_no_untagged_pane() {
     assert_eq!(t.tags(), ["k1"]);
 }
 
+/// The user's own hooks run between opening a pane and tagging it.
+#[test]
+fn a_hook_that_splits_the_window_does_not_take_the_tag() {
+    let Some(t) = Tmux::new() else { return };
+    t.tmux(&["-f", "/dev/null", "new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
+    for (i, split) in ["split-window -v", "split-window -b", "split-window -d", "new-window"].iter().enumerate() {
+        t.tmux(&["set-hook", "-g", "after-new-window", &format!("{split} 'exec sleep 31'")]);
+        t.tmux(&["set-hook", "-g", "after-new-session", &format!("{split} 'exec sleep 31'")]);
+        for session in ["demo", &format!("new{i}")] {
+            let uid = format!("{session}-{i}");
+            let mut req = agent(&uid, "exec sleep 30");
+            req["session"] = json!(session);
+            let (ok, r) = t.node("spawn", req);
+            assert!(ok, "{split} in {session}: {r}");
+            assert_eq!(t.agents(), t.started(&uid, 30), "{split} in {session}");
+            assert_eq!(t.node("kill", json!({"uid": uid})), (true, json!({"killed": true})));
+            assert_eq!(t.agents(), [""; 0], "{split} in {session}");
+        }
+    }
+}
+
+#[test]
+fn agents_started_together_keep_their_own_tags_whatever_a_hook_does() {
+    let Some(t) = Tmux::new() else { return };
+    t.tmux(&["-f", "/dev/null", "new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
+    for (round, hook) in ["run-shell true", "run-shell 'sleep 0.2'", "split-window -v ; run-shell true"].iter().enumerate() {
+        t.tmux(&["set-hook", "-g", "after-new-window", hook]);
+        let reqs: Vec<Value> = (0..6).map(|i| agent(&format!("w{round}{i}"), &format!("exec sleep 4{i}"))).collect();
+        let panes: Vec<Value> = spawn_together(&t, &reqs)
+            .into_iter()
+            .map(|(ok, r)| {
+                assert!(ok, "{hook}: {r}");
+                r["pane"].clone()
+            })
+            .collect();
+        let tagged = t.agents();
+        for (i, pane) in panes.iter().enumerate() {
+            let own = format!("{} w{round}{i} exec sleep 4{i}", pane.as_str().unwrap());
+            assert!(tagged.contains(&own), "{hook}: {own} not in {tagged:#?}");
+            t.node("kill", json!({"uid": format!("w{round}{i}")}));
+        }
+        assert_eq!(tagged.len(), 6, "{hook}: {tagged:#?}");
+    }
+}
+
+/// tmux would keep it as `team\\api`, and never find `team\api` again.
+#[test]
+fn a_session_name_tmux_rewrites_opens_nothing() {
+    let Some(t) = Tmux::new() else { return };
+    t.tmux(&["-f", "/dev/null", "new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
+    let mut req = agent("n1", "sleep 30");
+    req["session"] = json!("team\\api");
+    for _ in 0..2 {
+        let (ok, r) = t.node("spawn", req.clone());
+        assert!(!ok && r["error"].as_str().unwrap().contains("can't address a session"), "{r}");
+    }
+    assert_eq!(t.tags(), ["-"], "no agent runs unseen");
+    req["session"] = json!("team/api");
+    assert!(t.node("spawn", req).0);
+    assert_eq!(t.tags(), ["-", "n1"]);
+}
+
 /// Your own `after-new-window` hook can keep tmux busy between the two commands.
 #[test]
 fn a_killed_helper_still_gets_its_pane_tagged() {
@@ -176,7 +255,6 @@ fn a_killed_helper_still_gets_its_pane_tagged() {
     let mut child = t.helper("spawn").process_group(0).spawn().unwrap();
     child.stdin.take().unwrap().write_all(agent("h1", "sleep 30").to_string().as_bytes()).unwrap();
     eventually("the window opened", || t.tags().len() == 2);
-    assert_eq!(t.tags(), ["-", "-"], "the hook holds the tag back");
     Command::new("kill").args(["-9", "--", &format!("-{}", child.id())]).status().unwrap();
     child.wait().unwrap();
     eventually("the pane was tagged", || t.tags() == ["-", "h1"]);
@@ -242,7 +320,7 @@ fn every_word_reaches_the_agent_as_it_is() {
     ];
     let mut argv = vec!["sh", "-c", r#"printf '%s\036' "$@" "$E" "$(pwd -P)" >out; mv out done; sleep 30"#, "sh"];
     argv.extend(words);
-    let (ok, r) = t.node("spawn", json!({"uid": "w1", "session": "a, {b} #c/d", "name": "n",
+    let (ok, r) = t.node("spawn", json!({"uid": "w1", "session": "a, {b} c/d", "name": "n",
         "cwd": dir, "argv": argv, "env": {"E": "x;\ty"}}));
     assert!(ok, "{r}");
     eventually("the agent ran", || dir.join("done").exists());
@@ -254,8 +332,8 @@ fn every_word_reaches_the_agent_as_it_is() {
     for (got, want) in got.iter().zip(&want) {
         assert_eq!((got.len(), &got[..got.len().min(80)]), (want.len(), &want[..want.len().min(80)]));
     }
-    assert_eq!(t.tmux(&["list-sessions", "-F", "#{session_name}"]), "a, {b} #c/d");
-    assert!(t.node("spawn", json!({"uid": "w2", "session": "a, {b} #c/d", "name": "n", "cwd": "/",
+    assert_eq!(t.tmux(&["list-sessions", "-F", "#{session_name}"]), "a, {b} c/d");
+    assert!(t.node("spawn", json!({"uid": "w2", "session": "a, {b} c/d", "name": "n", "cwd": "/",
         "argv": ["sleep", "30"]})).0, "the session is found again");
     assert_eq!(t.tags(), ["w1", "w2"]);
 }
