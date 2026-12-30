@@ -332,6 +332,7 @@ make_namespace() {
     fi
   fi
   kc config set-context kwok-obp --namespace "$namespace" >/dev/null
+  kc config use-context kwok-obp >/dev/null
 }
 
 # A node from an earlier up on another server looks ready for minutes, and a
@@ -557,6 +558,8 @@ down) down "$@" ;;
 kubectl)
   require kubectl
   [ -r "$KUBECONFIG" ] || die "no cluster yet: run obp-kube up -s <session>"
-  exec kubectl --context kwok-obp "$@" ;;
+  # No flag first: kubectl would look for no plugin. KUBECONFIG, set above,
+  # holds this cluster alone, and up makes it the current one.
+  exec kubectl "$@" ;;
 *) misuse "up, down or kubectl" ;;
 esac

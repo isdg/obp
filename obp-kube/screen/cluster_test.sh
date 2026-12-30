@@ -114,6 +114,7 @@ esac
 EOF
 stub kubectl <<'EOF'
 echo "kubectl $*" >>"$LOG"
+echo "of $KUBECONFIG" >>"$LOG"
 case "$*" in
 *"--raw"*) [ ! -e "$STUBS/dead" ]; exit ;;
 *" get nodes "*) cat "$STUBS/nodes" ;;
@@ -262,6 +263,7 @@ check "the namespace remembers its session" \
 check "its namespace" logged 'created: namespace local-obs'
 check "the default namespace" \
   logged 'config set-context kwok-obp --namespace local-obs'
+check "the default cluster" logged 'config use-context kwok-obp'
 check "the session" on a has-session -t '=local/obs'
 check "a pane knows nothing of this cluster" is \
   "$(on a show-environment -g | grep -Ec '^(KUBECONFIG|KWOK_WORKDIR)=')" 0
@@ -434,7 +436,9 @@ check "plain obp-kube on a live one" \
 
 : >"$log"
 KUBECONFIG="$tmp/mine" run kubectl get tasks -A
-check "obp-kube kubectl" logged 'kubectl --context kwok-obp get tasks -A'
+check "obp-kube kubectl, no flag before a plugin's name" is "$(cat "$log")" \
+  "kubectl get tasks -A
+of $state/kubeconfig"
 
 # --- down
 on a set-option -p -t '=work:' @obp_uid u1
