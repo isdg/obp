@@ -25,6 +25,8 @@ type fakeTmux struct {
 	calls  []string
 	spawns int
 	next   int
+	// failing is how many of the next calls to a verb fail.
+	failing map[string]int
 }
 
 func newFakeTmux() *fakeTmux {
@@ -34,6 +36,10 @@ func newFakeTmux() *fakeTmux {
 func (f *fakeTmux) Call(_ context.Context, verb string, req, resp any) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failing[verb] > 0 {
+		f.failing[verb]--
+		return fmt.Errorf("%s: tmux is busy", verb)
+	}
 	raw, _ := json.Marshal(req)
 	reply := func(v any) error {
 		if resp == nil {
@@ -111,6 +117,7 @@ func agentPod(uid string) *corev1.Pod {
 
 func newTestProvider(f *fakeTmux) (*provider, *[]*corev1.Pod) {
 	p := newProvider(f, "127.0.0.1")
+	p.retryEvery = time.Millisecond
 	p.now = func() time.Time { return time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC) }
 	var seen []*corev1.Pod
 	p.notify = func(pod *corev1.Pod) { seen = append(seen, pod) }
@@ -179,6 +186,103 @@ func TestRecreatingAfterANodeRestartReusesThePane(t *testing.T) {
 	_ = restarted.CreatePod(context.Background(), agentPod("u1"))
 	if f.spawns != 1 {
 		t.Errorf("the agent was started %d times", f.spawns)
+	}
+}
+
+// startedPod is agentPod as the API server returns it once its agent has started.
+func startedPod(uid string) *corev1.Pod {
+	pod := agentPod(uid)
+	pod.Status = corev1.PodStatus{
+		Phase:      corev1.PodRunning,
+		Conditions: []corev1.PodCondition{{Type: condAwaitingApproval, Status: corev1.ConditionTrue, Reason: "Approve", Message: "Proceed?"}},
+		ContainerStatuses: []corev1.ContainerStatus{{Name: "agent", Ready: true, ContainerID: "tmux://%" + uid,
+			State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}},
+	}
+	return pod
+}
+
+func TestARunningAgentWithoutAPaneIsLostNotRestarted(t *testing.T) {
+	f := newFakeTmux()
+	p, seen := newTestProvider(f)
+	if err := p.CreatePod(context.Background(), startedPod("u1")); err != nil {
+		t.Fatal(err)
+	}
+	if f.spawns != 0 {
+		t.Fatalf("the agent was started again")
+	}
+	last := (*seen)[len(*seen)-1]
+	term := last.Status.ContainerStatuses[0].State.Terminated
+	if last.Status.Phase != corev1.PodSucceeded || term == nil || term.Reason != "PaneLost" {
+		t.Errorf("status: %+v", last.Status)
+	}
+	if pods, _ := p.GetPods(context.Background()); len(pods) != 0 {
+		t.Errorf("a lost pod is still on the node: %v", pods)
+	}
+}
+
+func TestARunningAgentWhosePaneLivesIsFoundAgain(t *testing.T) {
+	f := newFakeTmux()
+	first, _ := newTestProvider(f)
+	_ = first.CreatePod(context.Background(), agentPod("u1"))
+	restarted, seen := newTestProvider(f)
+	if err := restarted.CreatePod(context.Background(), startedPod("u1")); err != nil {
+		t.Fatal(err)
+	}
+	last := (*seen)[len(*seen)-1]
+	if f.spawns != 1 || last.Status.Phase != corev1.PodRunning || last.Status.ContainerStatuses[0].ContainerID != "tmux://%u1" {
+		t.Errorf("spawns %d, status %+v", f.spawns, last.Status)
+	}
+}
+
+func TestAnEndedAgentNoLongerShowsAState(t *testing.T) {
+	f := newFakeTmux()
+	p, seen := newTestProvider(f)
+	_ = p.CreatePod(context.Background(), agentPod("u1"))
+	f.setState("u1", "approve", "Do you want to proceed?")
+	_ = p.sync(context.Background())
+	f.closePane("u1")
+	_ = p.sync(context.Background())
+	last := (*seen)[len(*seen)-1]
+	for _, c := range []corev1.PodConditionType{condAwaitingApproval, condAwaitingInput, condIdle} {
+		got := condition(last, c)
+		if got.Status != corev1.ConditionFalse || got.Reason != "Ended" || got.Message != "" {
+			t.Errorf("%s: %+v", c, got)
+		}
+	}
+}
+
+func TestAHiccupWhileListingPanesNeverReachesTheKubelet(t *testing.T) {
+	for name, pod := range map[string]*corev1.Pod{"a new agent": agentPod("u1"), "a live agent": startedPod("u1")} {
+		f := newFakeTmux()
+		if pod.Status.Phase == corev1.PodRunning {
+			f.panes["u1"] = helper.SpawnRequest{UID: "u1"}
+		}
+		f.failing = map[string]int{"list-panes": 3}
+		p, _ := newTestProvider(f)
+		if err := p.CreatePod(context.Background(), pod); err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		got, err := p.GetPod(context.Background(), pod.Namespace, pod.Name)
+		if err != nil || got.Status.Phase != corev1.PodRunning {
+			t.Errorf("%s: %v %+v", name, err, got)
+		}
+	}
+}
+
+func TestWhatCannotWorkIsReturnedAtOnce(t *testing.T) {
+	f := newFakeTmux()
+	f.failing = map[string]int{"list-panes": 1 << 30}
+	p, _ := newTestProvider(f)
+	two := agentPod("u1")
+	two.Spec.Containers = append(two.Spec.Containers, corev1.Container{Name: "b"})
+	if err := p.CreatePod(context.Background(), two); err == nil {
+		t.Error("two containers must be rejected")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := p.CreatePod(ctx, agentPod("u2")); err == nil {
+		t.Error("a node that shuts down must stop retrying")
 	}
 }
 

@@ -40,13 +40,26 @@ func agentPod(task *v1.Task, role *v1.AgentRole, ws *v1.Workspace) (*corev1.Pod,
 		},
 		Spec: corev1.PodSpec{
 			NodeSelector:                  map[string]string{contract.NodeTypeLabel: contract.NodeTypeValue},
-			Tolerations:                   []corev1.Toleration{contract.Toleration()},
+			Tolerations:                   tolerations(),
 			RestartPolicy:                 corev1.RestartPolicyNever,
 			TerminationGracePeriodSeconds: ptr.To[int64](gracePeriod),
 			AutomountServiceAccountToken:  ptr.To(false),
 			Containers:                    []corev1.Container{{Name: "agent", Image: role.Spec.Runtime, Args: args}},
 		},
 	}, nil
+}
+
+// tolerations let the pod onto the obp node and keep it there while the node is
+// silent. By default Kubernetes deletes it after minutes of that if another is
+// healthy, as after an up on a second server; the first then kills the agent.
+func tolerations() []corev1.Toleration {
+	out := []corev1.Toleration{contract.Toleration()}
+	for _, taint := range []string{corev1.TaintNodeNotReady, corev1.TaintNodeUnreachable} {
+		out = append(out, corev1.Toleration{
+			Key: taint, Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute,
+		})
+	}
+	return out
 }
 
 // agentArgs is the runtime's argv after its binary: the Task prompt first, since the tool

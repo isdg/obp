@@ -13,9 +13,11 @@ import (
 	"github.com/isdg/obp/obp-kube/internal/helper"
 	dto "github.com/prometheus/client_model/go"
 	"github.com/virtual-kubelet/virtual-kubelet/errdefs"
+	"github.com/virtual-kubelet/virtual-kubelet/log"
 	"github.com/virtual-kubelet/virtual-kubelet/node/api"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/wait"
 	statsv1alpha1 "k8s.io/kubelet/pkg/apis/stats/v1alpha1"
 )
 
@@ -34,6 +36,7 @@ type provider struct {
 	nodeIP      string
 	now         func() time.Time
 	followEvery time.Duration
+	retryEvery  time.Duration
 
 	mu     sync.Mutex
 	pods   map[string]*corev1.Pod
@@ -41,7 +44,11 @@ type provider struct {
 }
 
 func newProvider(h helper.Caller, nodeIP string) *provider {
-	return &provider{helper: h, nodeIP: nodeIP, now: time.Now, followEvery: time.Second, pods: map[string]*corev1.Pod{}}
+	return &provider{
+		helper: h, nodeIP: nodeIP, now: time.Now,
+		followEvery: time.Second, retryEvery: time.Second,
+		pods: map[string]*corev1.Pod{},
+	}
 }
 
 func key(ns, name string) string { return ns + "/" + name }
@@ -73,14 +80,25 @@ func spawnRequest(pod *corev1.Pod) (helper.SpawnRequest, error) {
 	return helper.SpawnRequest{UID: string(pod.UID), Session: pod.Namespace, Name: pod.Name, Cwd: cwd, Argv: argv, Env: env}, nil
 }
 
+// CreatePod opens pod's pane, or finds it again after a node restart. An agent
+// that was running and has no pane is gone: it is reported, never restarted.
 func (p *provider) CreatePod(ctx context.Context, pod *corev1.Pod) error {
 	req, err := spawnRequest(pod)
 	if err != nil {
 		return err
 	}
-	pane, err := helper.Spawn(ctx, p.helper, req)
+	pane, err := p.livePane(ctx, req.UID)
 	if err != nil {
 		return err
+	}
+	if pane == "" && pod.Status.Phase == corev1.PodRunning {
+		p.publish(p.terminated(pod, "PaneLost"))
+		return nil
+	}
+	if pane == "" {
+		if pane, err = helper.Spawn(ctx, p.helper, req); err != nil {
+			return err
+		}
 	}
 	running := p.running(pod, pane)
 	p.mu.Lock()
@@ -88,6 +106,33 @@ func (p *provider) CreatePod(ctx context.Context, pod *corev1.Pod) error {
 	p.mu.Unlock()
 	p.publish(running)
 	return nil
+}
+
+// livePane is the pane running uid, or "" when there is none.
+func (p *provider) livePane(ctx context.Context, uid string) (string, error) {
+	var pane string
+	err := p.retry(ctx, "listing panes", func() error {
+		panes, err := helper.ListPanes(ctx, p.helper)
+		for _, pn := range panes {
+			if pn.UID == uid {
+				pane = pn.Pane
+			}
+		}
+		return err
+	})
+	return pane, err
+}
+
+// retry repeats read until it succeeds or ctx ends: Virtual Kubelet fails a pod
+// for good on any error from CreatePod, so a hiccup must not reach it.
+func (p *provider) retry(ctx context.Context, what string, read func() error) error {
+	return wait.PollUntilContextCancel(ctx, p.retryEvery, true, func(ctx context.Context) (bool, error) {
+		err := read()
+		if err != nil {
+			log.G(ctx).WithError(err).Warnf("%s failed, retrying", what)
+		}
+		return err == nil, nil
+	})
 }
 
 func (p *provider) running(pod *corev1.Pod, pane string) *corev1.Pod {
@@ -115,7 +160,8 @@ func (p *provider) running(pod *corev1.Pod, pane string) *corev1.Pod {
 }
 
 // terminated marks pod finished. The pane's exit code is not observable, so a pane that
-// closed is reported as exit 0 with reason PaneClosed; a deleted pod as Killed.
+// closed is reported as exit 0 with reason PaneClosed, or PaneLost when it went while no
+// node watched; a deleted pod as Killed.
 func (p *provider) terminated(pod *corev1.Pod, reason string) *corev1.Pod {
 	now := metav1.NewTime(p.now())
 	out := pod.DeepCopy()
@@ -126,6 +172,7 @@ func (p *provider) terminated(pod *corev1.Pod, reason string) *corev1.Pod {
 			out.Status.Conditions[i].LastTransitionTime = now
 		}
 	}
+	out.Status.Conditions = withAgentState(out.Status.Conditions, helper.AgentState{State: "ended"}, now)
 	if len(out.Status.ContainerStatuses) == 0 {
 		for _, c := range out.Spec.Containers {
 			out.Status.ContainerStatuses = append(out.Status.ContainerStatuses, corev1.ContainerStatus{Name: c.Name, Image: c.Image})

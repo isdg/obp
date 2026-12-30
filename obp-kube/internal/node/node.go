@@ -13,6 +13,8 @@ import (
 
 	"github.com/isdg/obp/obp-kube/internal/contract"
 	"github.com/isdg/obp/obp-kube/internal/helper"
+	"github.com/virtual-kubelet/virtual-kubelet/log"
+	"github.com/virtual-kubelet/virtual-kubelet/log/klogv2"
 	vknode "github.com/virtual-kubelet/virtual-kubelet/node"
 	"github.com/virtual-kubelet/virtual-kubelet/node/nodeutil"
 	corev1 "k8s.io/api/core/v1"
@@ -98,7 +100,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if err != nil {
 		return err
 	}
-	return n.Run(ctx)
+	return n.Run(log.WithLogger(ctx, klogv2.New(nil)))
 }
 
 // applySpec shapes the Node object: selectable, tainted against ordinary pods, and

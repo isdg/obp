@@ -2,6 +2,7 @@ package operator
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -40,7 +41,7 @@ func TestTheAgentPodFollowsTheContract(t *testing.T) {
 		t.Errorf("owner: %+v", o)
 	}
 	s := pod.Spec
-	if s.NodeSelector[contract.NodeTypeLabel] != contract.NodeTypeValue || !reflect.DeepEqual(s.Tolerations, []corev1.Toleration{contract.Toleration()}) {
+	if s.NodeSelector[contract.NodeTypeLabel] != contract.NodeTypeValue || s.Tolerations[0] != contract.Toleration() {
 		t.Errorf("placement: %v %v", s.NodeSelector, s.Tolerations)
 	}
 	if *s.TerminationGracePeriodSeconds != gracePeriod || s.RestartPolicy != corev1.RestartPolicyNever || *s.AutomountServiceAccountToken {
@@ -48,6 +49,20 @@ func TestTheAgentPodFollowsTheContract(t *testing.T) {
 	}
 	if c := s.Containers[0]; c.Image != "claude" || len(c.Command) != 0 {
 		t.Errorf("container: %+v", c)
+	}
+}
+
+func TestTheAgentPodOutlastsASilentNode(t *testing.T) {
+	task, role, ws := fixtures()
+	pod, err := agentPod(task, role, ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"node.kubernetes.io/not-ready", "node.kubernetes.io/unreachable"} {
+		forever := corev1.Toleration{Key: key, Operator: corev1.TolerationOpExists, Effect: corev1.TaintEffectNoExecute}
+		if !slices.Contains(pod.Spec.Tolerations, forever) {
+			t.Errorf("%s is not tolerated without a time limit: %+v", key, pod.Spec.Tolerations)
+		}
 	}
 }
 

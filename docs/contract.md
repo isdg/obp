@@ -23,7 +23,7 @@ Written by the operator, read by the node.
 | Field | Value |
 |---|---|
 | `spec.nodeSelector` | `type: obp-tmux` |
-| `spec.tolerations` | `virtual-kubelet.io/provider=obp:NoSchedule` |
+| `spec.tolerations` | `virtual-kubelet.io/provider=obp:NoSchedule`; `node.kubernetes.io/not-ready` and `node.kubernetes.io/unreachable`, `NoExecute`, with no time limit: a silent node keeps its agents |
 | `spec.containers[0].image` | runtime token, not an image: `claude`, later `codex` |
 | `spec.containers[0].args` | the agent's full argv after the binary |
 | `obp.io/workspace` | Workspace name |
@@ -45,11 +45,15 @@ Written back by the node:
 | annotations `obp.io/cost-usd`, `obp.io/ctx-pct` | spend and context-window fill |
 | annotation `obp.io/pane` | tmux pane id, display only |
 | condition `obp.io/Idle` | `True` at the prompt with the turn finished |
-| container state | `terminated` with exit code once the pane or process is gone, including after delete |
+| container state | `terminated` once the pane or process is gone, including after delete; reason `PaneClosed`, `PaneLost` (it went while no node ran) or `Killed` (the pod was deleted) |
 
 Every `obp.io/*` condition carries the raw agent state as its reason: `Approve`, `Input`,
-`Running`, `Idle`, `Rating`, `Unknown`. State lives in pod status, which the node owns, rather than in
+`Running`, `Idle`, `Rating`, `Unknown`. Once the agent is gone all three are
+`False` with reason `Ended`. State lives in pod status, which the node owns, rather than in
 annotations, which would give the node a second writer on pod metadata.
+
+A node that restarts finds its agents again by uid. A pod already `Running`
+whose pane is gone ends as `PaneLost`: an agent is started once, never again.
 
 Panes are identified by the pane option `@obp_uid=<pod uid>`, never by window name.
 
