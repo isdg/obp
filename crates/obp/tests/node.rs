@@ -2,6 +2,8 @@
 
 use serde_json::{json, Value};
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,15 +28,33 @@ impl Tmux {
         Some(Tmux { dir, socket })
     }
 
-    fn node(&self, verb: &str, req: Value) -> (bool, Value) {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_obp"))
-            .args(["node", verb])
+    /// `obp node <verb>`, about to run, with the test's own tmux first on PATH.
+    fn helper(&self, verb: &str) -> Command {
+        let path = std::env::var("PATH").unwrap();
+        let mut c = Command::new(env!("CARGO_BIN_EXE_obp"));
+        c.args(["node", verb])
             .env("OBP_TMUX_SOCKET", &self.socket)
             .env("XDG_STATE_HOME", &self.dir)
+            .env("PATH", format!("{}:{path}", self.dir.join("bin").display()))
             .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
+            .stdout(Stdio::piped());
+        c
+    }
+
+    /// Run tmux itself on the private server.
+    fn tmux(&self, args: &[&str]) -> String {
+        let out = Command::new("tmux").arg("-S").arg(&self.socket).args(args).output().unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    /// The uid of every pane, "-" for one without.
+    fn tags(&self) -> Vec<String> {
+        let tags = self.tmux(&["list-panes", "-a", "-F", "#{?@obp_uid,#{@obp_uid},-}"]);
+        tags.lines().map(String::from).collect()
+    }
+
+    fn node(&self, verb: &str, req: Value) -> (bool, Value) {
+        let mut child = self.helper(verb).spawn().unwrap();
         child.stdin.take().unwrap().write_all(req.to_string().as_bytes()).unwrap();
         let out = child.wait_with_output().unwrap();
         (out.status.success(), serde_json::from_slice(&out.stdout).expect("stdout is one JSON value"))
@@ -100,6 +120,87 @@ fn pod_lifecycle_verbs_drive_a_real_tmux_server() {
     assert!(!ok && err["error"].as_str().unwrap().contains("no pane for uid u1"));
     let (ok, err) = t.node("spawn", json!({"uid": "u9"}));
     assert!(!ok && err["error"].as_str().unwrap().contains("parsing request"));
+}
+
+fn eventually(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn on_path(program: &str) -> PathBuf {
+    let path = std::env::var_os("PATH").unwrap();
+    std::env::split_paths(&path).map(|d| d.join(program)).find(|p| p.exists()).unwrap()
+}
+
+/// A helper killed between two tmux calls, as when `obp-kube down` stops the
+/// node: a pane left without its uid would be started a second time.
+#[test]
+fn a_spawn_cut_short_leaves_no_untagged_pane() {
+    let Some(t) = Tmux::new() else { return };
+    let bin = t.dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let real = on_path("tmux");
+    let real = real.display();
+    let kills_its_caller = format!(
+        "#!/bin/sh\n{real} \"$@\"; code=$?\n\
+         [ -z \"$({real} -S \"$OBP_TMUX_SOCKET\" list-panes -a 2>/dev/null)\" ] || kill -9 $PPID\n\
+         exit $code\n"
+    );
+    std::fs::write(bin.join("tmux"), kills_its_caller).unwrap();
+    std::fs::set_permissions(bin.join("tmux"), std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let mut child = t.helper("spawn").spawn().unwrap();
+    child.stdin.take().unwrap().write_all(agent("k1", "sleep 30").to_string().as_bytes()).unwrap();
+    assert!(!child.wait().unwrap().success(), "the helper was killed");
+    assert_eq!(t.tags(), ["k1"]);
+}
+
+/// Your own `after-new-window` hook can keep tmux busy between the two commands.
+#[test]
+fn a_killed_helper_still_gets_its_pane_tagged() {
+    let Some(t) = Tmux::new() else { return };
+    t.tmux(&["-f", "/dev/null", "new-session", "-d", "-s", "demo", "--", "sleep", "30"]);
+    t.tmux(&["set-hook", "-g", "after-new-window", "run-shell 'sleep 1'"]);
+
+    let mut child = t.helper("spawn").process_group(0).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(agent("h1", "sleep 30").to_string().as_bytes()).unwrap();
+    eventually("the window opened", || t.tags().len() == 2);
+    assert_eq!(t.tags(), ["-", "-"], "the hook holds the tag back");
+    Command::new("kill").args(["-9", "--", &format!("-{}", child.id())]).status().unwrap();
+    child.wait().unwrap();
+    eventually("the pane was tagged", || t.tags() == ["-", "h1"]);
+}
+
+#[test]
+fn every_word_reaches_the_agent_as_it_is() {
+    let Some(t) = Tmux::new() else { return };
+    let dir = t.dir.join("a #{b} c");
+    std::fs::create_dir_all(&dir).unwrap();
+    let words = [
+        "two\n   # lines", "'\"\\\"'", "$HOME ~ %1 #{pane_id} ##", "{ a ; b } ;", "❯ é", "",
+        "-n", &"long ".repeat(20_000),
+    ];
+    let mut argv = vec!["sh", "-c", r#"printf '%s\036' "$@" "$E" "$(pwd -P)" >out; mv out done; sleep 30"#, "sh"];
+    argv.extend(words);
+    let (ok, r) = t.node("spawn", json!({"uid": "w1", "session": "a, {b} #c/d", "name": "n",
+        "cwd": dir, "argv": argv, "env": {"E": "x;\ty"}}));
+    assert!(ok, "{r}");
+    eventually("the agent ran", || dir.join("done").exists());
+    let got = std::fs::read_to_string(dir.join("done")).unwrap();
+    let mut want: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+    want.extend(["x;\ty".to_string(), dir.canonicalize().unwrap().display().to_string()]);
+    let got: Vec<&str> = got.split_terminator('\u{1e}').collect();
+    assert_eq!(got.len(), want.len());
+    for (got, want) in got.iter().zip(&want) {
+        assert_eq!((got.len(), &got[..got.len().min(80)]), (want.len(), &want[..want.len().min(80)]));
+    }
+    assert_eq!(t.tmux(&["list-sessions", "-F", "#{session_name}"]), "a, {b} #c/d");
+    assert!(t.node("spawn", json!({"uid": "w2", "session": "a, {b} #c/d", "name": "n", "cwd": "/",
+        "argv": ["sleep", "30"]})).0, "the session is found again");
+    assert_eq!(t.tags(), ["w1", "w2"]);
 }
 
 fn wait_for(t: &Tmux, uid: &str, needle: &str) -> String {

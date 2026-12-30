@@ -12,8 +12,9 @@ use obp_agent::{agent, classify, keys};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::io::Read;
-use std::process::{Command, ExitCode};
+use std::io::{Read, Write};
+use std::os::unix::process::CommandExt;
+use std::process::{Command, ExitCode, Stdio};
 
 pub const CONTRACT: &str = "v0";
 const UID_OPTION: &str = "@obp_uid";
@@ -151,9 +152,33 @@ fn tmux<S: AsRef<str>>(args: &[S]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
 }
 
+/// Run a script of tmux commands and return its trimmed output. The client has
+/// a process group of its own, so that a signal to this one can't cut it short.
+fn tmux_script(script: &str) -> Result<String> {
+    let mut child = tmux_command()
+        .args(["start-server", ";", "source-file", "-"])
+        .process_group(0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .context("running tmux")?;
+    // Dropped at the end of the statement: tmux reads to EOF before it runs any.
+    let sent = child.stdin.take().expect("piped stdin").write_all(script.as_bytes());
+    let out = child.wait_with_output().context("running tmux")?;
+    if !out.status.success() {
+        bail!("tmux: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    sent.context("writing to tmux")?;
+    Ok(String::from_utf8_lossy(&out.stdout).trim_end().to_string())
+}
+
 fn spawn(r: &SpawnReq) -> Result<String> {
     if r.argv.is_empty() {
         bail!("argv is empty");
+    }
+    if r.session.starts_with('$') || r.session.contains([':', '.']) {
+        bail!("tmux can't address a session named {:?}", r.session);
     }
     if let Some(p) = pane_of(&r.uid)? {
         return Ok(p.pane);
@@ -163,26 +188,57 @@ fn spawn(r: &SpawnReq) -> Result<String> {
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false);
-    let pane = tmux(&spawn_args(r, has_session))?;
-    tmux(&["set-option", "-p", "-t", &pane, UID_OPTION, &r.uid])?;
-    Ok(pane)
+    let out = tmux_script(&spawn_script(r, has_session))?;
+    let pane = out.split_whitespace().next().filter(|p| p.starts_with('%'));
+    Ok(pane.with_context(|| format!("tmux opened no pane: {out:?}"))?.to_string())
 }
 
-/// The tmux argv that opens `r` detached and prints its pane id: a new window in an
-/// existing session, or a new session whose first window is the agent.
-fn spawn_args(r: &SpawnReq, has_session: bool) -> Vec<String> {
-    let mut a: Vec<String> = if has_session {
-        vec!["new-window".into(), "-d".into(), "-t".into(), format!("={}:", r.session)]
+/// The tmux script that opens `r` detached, tags its pane and prints the pane's
+/// id. Both happen in one go: an agent whose pane had no tag yet would be taken
+/// for missing, and started a second time.
+fn spawn_script(r: &SpawnReq, has_session: bool) -> String {
+    if has_session {
+        open_script(r, "new-window -a", &format!("={}:{{end}}", r.session))
     } else {
-        vec!["new-session".into(), "-d".into(), "-s".into(), r.session.clone()]
-    };
-    a.extend(["-n".into(), r.name.clone(), "-c".into(), r.cwd.clone(), "-P".into(), "-F".into(), "#{pane_id}".into()]);
+        let new = format!("new-session -s {}", quote(&literal(&r.session)));
+        open_script(r, &new, &format!("={}:", r.session))
+    }
+}
+
+/// `target` is where the pane is once it is open.
+fn open_script(r: &SpawnReq, verb: &str, target: &str) -> String {
+    let mut a = vec![verb.to_string(), "-d -P -F".into(), quote("#{pane_id}")];
+    if verb.starts_with("new-window") {
+        a.extend(["-t".into(), quote(target)]);
+    }
+    a.extend(["-n".into(), quote(&literal(&r.name)), "-c".into(), quote(&literal(&r.cwd))]);
     for (k, v) in &r.env {
-        a.extend(["-e".into(), format!("{k}={v}")]);
+        a.extend(["-e".into(), quote(&format!("{k}={v}"))]);
     }
     a.push("--".into());
-    a.extend(r.argv.iter().cloned());
-    a
+    a.extend(r.argv.iter().map(|s| quote(s)));
+    a.push(format!("; set-option -p -t {} {UID_OPTION} {}", quote(target), quote(&r.uid)));
+    a.join(" ")
+}
+
+/// `s` as text in a tmux format, for the options that expand one.
+fn literal(s: &str) -> String {
+    s.replace('#', "##")
+}
+
+/// `s` as one word of a tmux script. Everything tmux could read as syntax goes
+/// in octal, newlines too: it drops the spaces that follow a raw one.
+fn quote(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        if c.is_ascii() && !c.is_ascii_alphanumeric() && !" _-+=:,./@%".contains(c) {
+            out.push_str(&format!("\\{:03o}", c as u32));
+        } else {
+            out.push(c);
+        }
+    }
+    out.push('"');
+    out
 }
 
 fn kill(uid: &str) -> Result<bool> {
@@ -318,20 +374,39 @@ mod tests {
     }
 
     #[test]
-    fn spawn_opens_a_window_in_an_existing_session() {
-        let a = spawn_args(&req(), true);
+    fn spawn_opens_and_tags_a_window_in_an_existing_session() {
         assert_eq!(
-            a,
-            ["new-window", "-d", "-t", "=demo:", "-n", "agent-a", "-c", "/w", "-P", "-F", "#{pane_id}",
-             "-e", "OBP_POD_UID=u1", "--", "claude", "-p", "go"]
+            spawn_script(&req(), true),
+            concat!(
+                r##"new-window -a -d -P -F "\043\173pane_id\175" -t "=demo:\173end\175" "##,
+                r##"-n "agent-a" -c "/w" -e "OBP_POD_UID=u1" -- "claude" "-p" "go" "##,
+                r##"; set-option -p -t "=demo:\173end\175" @obp_uid "u1""##,
+            )
         );
     }
 
     #[test]
     fn spawn_creates_the_session_when_missing() {
-        let a = spawn_args(&req(), false);
-        assert_eq!(&a[..4], ["new-session", "-d", "-s", "demo"]);
-        assert_eq!(a.last().unwrap(), "go");
+        let a = spawn_script(&req(), false);
+        assert!(a.starts_with(r#"new-session -s "demo" -d -P"#), "{a}");
+        assert!(a.ends_with(r#"-- "claude" "-p" "go" ; set-option -p -t "=demo:" @obp_uid "u1""#), "{a}");
+    }
+
+    #[test]
+    fn quote_leaves_nothing_for_tmux_to_read() {
+        assert_eq!(quote("a b/c-d_1.2"), r#""a b/c-d_1.2""#);
+        assert_eq!(quote("\"$~#{;}\\\n"), r#""\042\044\176\043\173\073\175\134\012""#);
+        assert_eq!(quote("❯ é"), "\"❯ é\"");
+        assert_eq!(literal("a#b"), "a##b");
+    }
+
+    #[test]
+    fn spawn_refuses_a_session_tmux_cannot_address() {
+        for name in ["a:b", "a.b", "$1"] {
+            let e = dispatch(Verb::Spawn, &json!({"uid": "u", "session": name, "name": "n",
+                "cwd": "/", "argv": ["x"]}).to_string());
+            assert!(e.unwrap_err().to_string().contains("can't address"), "{name}");
+        }
     }
 
     #[test]
