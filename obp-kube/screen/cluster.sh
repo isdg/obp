@@ -88,11 +88,12 @@ processes() {
 }
 
 # tm <socket> <tmux arguments>. A server gives the environment it is started
-# with to every later pane, so it must not get this cluster's.
+# with to every later pane, so it must not get this cluster's. Without -u tmux
+# prints `_` for an accent in the C locale, and a path is no longer itself.
 tm() {
   local at="$1"
   shift
-  env -u KUBECONFIG -u KWOK_WORKDIR tmux -S "$at" "$@" 9>&-
+  env -u KUBECONFIG -u KWOK_WORKDIR tmux -S "$at" -u "$@" 9>&-
 }
 
 # $1 as a lower-case DNS label, empty when it has no letter or digit.

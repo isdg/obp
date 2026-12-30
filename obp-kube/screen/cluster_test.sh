@@ -327,6 +327,22 @@ check "on another server it runs beside this one" serve c
 other down
 check "and stops alone" stays
 
+in_locale() {
+  local locale="$1"
+  shift
+  LC_ALL="$locale" XDG_STATE_HOME="$tmp/é" \
+    CLUSTER="$tmp/é/obp/kwok/clusters/obp" run "$@"
+}
+for second in C en_US.UTF-8; do
+  in_locale en_US.UTF-8 up -d -S "$tmp/e" -s work
+  check "a state directory with an accent" is "$code" 0
+  in_locale "$second" up -d -S "$tmp/e" -s work
+  check "in $second up knows its own services" is "$code" 0
+  in_locale "$second" down
+  check "in $second down stops them" never on e has-session -t '=obp-system'
+  check "in $second it stops the cluster" is "$(pgrep -f "^$tmp/é/")" ''
+done
+
 "$tmp/kube/bin/obp-node" "$tmp/é/etcd" &
 accented=$!
 disown
