@@ -22,13 +22,10 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' INT TERM
 
-if command -v cargo >/dev/null; then
-  cargo install --quiet --debug --locked --path "$here/../../crates/obp" \
-    --root "$tmp" 2>/dev/null || exit 1
-elif ! command -v obp >/dev/null; then
-  echo "e2e: needs obp, or cargo to build it" >&2
-  exit 1
-fi
+# The obp of this checkout, never the one you have installed.
+cargo install --quiet --debug --locked --path "$here/../../crates/obp" \
+  --root "$tmp" 2>"$tmp/cargo" || { cat "$tmp/cargo" >&2 && exit 1; }
+[ "$(command -v obp)" = "$tmp/bin/obp" ] || exit 1
 stub claude <<'EOF'
 printf '%s\n' "● stub $1" '❯ '
 exec sleep 3600
@@ -72,6 +69,7 @@ EOF
 }
 # pod <task> <namespace> <jsonpath>
 pod() { kc get pod "$1-agent" -n "$2" -o jsonpath="$3" 2>/dev/null; }
+waiting='{.status.containerStatuses[0].state.waiting.message}'
 idle='{.status.conditions[?(@.type=="obp.io/Idle")].reason}'
 ended='{.status.containerStatuses[0].state.terminated.reason}'
 
@@ -90,6 +88,7 @@ opened() {
   [ -n "$uid" ] && agents "$3" | grep -Fx "$4 $uid"
 }
 running() { [ "$(pod "$1" "$2" '{.status.phase}')" = Running ]; }
+components() { pgrep -f "^$cluster/bin/" | wc -l | tr -d ' '; }
 # Every address the cluster listens on, one per line.
 listening() {
   lsof -nP -a -p "$(ours | paste -sd , -)" -iTCP -sTCP:LISTEN -Fn |
@@ -129,9 +128,11 @@ step "1. up needs a session, and stays on this machine"
 run up
 check "up without -s" is "$code" 2
 check "starts nothing" never test -e "$tmp/st"
-run up -d -S "$tmp/a" -s local/demo
-check "up" is "$code" 0
-[ "$code" -eq 0 ] || finish e2e
+both up -d -S "$tmp/a" -s local/demo -- up -d -S "$tmp/a" -s other
+check "two ups at once make one cluster" is "$code" '0 0'
+[ "$code" = '0 0' ] || finish e2e
+check "the second waits" says 'waiting for another obp-kube'
+check "each component runs once" is "$(components)" 4
 check "both services run" serve a
 check "four programs listen" is "$(listening | wc -l | tr -d ' ')" 4
 check "on loopback only" is "$(listening | grep -vc '^127\.0\.0\.1:')" 0
@@ -165,6 +166,54 @@ check "another namespace in its own" eventually opened two team a team
 check "both run" eventually running one local-demo
 check "both run" eventually running two team
 
+kc create namespace obp-system >/dev/null
+task hidden obp-system
+refused() { pod hidden obp-system "$waiting" | grep 'obp.io/session'; }
+check "no agent among the services" eventually refused
+check "nothing opened there" serve a
+kc delete namespace obp-system --wait=false >/dev/null
+
+# Sixteen Tasks in four namespaces without a session, in one file.
+burst() {
+  local i j
+  for i in 1 2 3 4; do
+    printf -- '---\n{apiVersion: v1, kind: Namespace, metadata: {name: %s}}\n' \
+      "r$1-$i"
+    printf -- '---\n{apiVersion: obp.io/v1alpha1, kind: AgentRole, metadata: {
+      name: stub, namespace: %s}, spec: {runtime: claude}}\n' "r$1-$i"
+    for j in 1 2 3 4; do
+      printf -- '---\n{apiVersion: obp.io/v1alpha1, kind: Task, metadata: {
+        name: t%s, namespace: %s}, spec: {role: stub, prompt: go}}\n' \
+        "$j" "r$1-$i"
+    done
+  done | kc apply -f - >/dev/null
+}
+# Whether each Task of round $1 has one agent, in its session, and no window
+# there is without a uid.
+settled() {
+  local pods panes
+  pods="$(kc get pods -A -l obp.io/agent --no-headers -o custom-columns=\
+'A:.metadata.namespace,B:.metadata.uid,C:.status.phase' |
+    awk -v r="^r$1-" '$1 ~ r { print $1, $2, $3 }' | sort)"
+  panes="$(on a list-panes -a -F '#{session_name} #{@obp_uid} Running' |
+    grep "^r$1-" | sort)"
+  [ "$(wc -l <<<"$pods" | tr -d ' ')" = 16 ] && [ "$pods" = "$panes" ]
+}
+for round in 1 2; do
+  burst "$round"
+  check "round $round: every Task gets its agent" eventually settled "$round"
+done
+kc delete namespace r1-{1,2,3,4} r2-{1,2,3,4} --wait=false >/dev/null
+burst 3
+eventually on a has-session -t '=r3-1'
+kill -9 "$(on a list-panes -t '=obp-system:node' -F '#{pane_pid}')"
+run up -d -S "$tmp/a" -s local/demo
+check "a node killed while it opens agents loses none, doubles none" \
+  eventually settled 3
+kc delete namespace r3-{1,2,3,4} --wait=false >/dev/null
+gone() { [ "$(agents a | wc -l | tr -d ' ')" = 2 ]; }
+check "deleted Tasks close their windows" eventually gone
+
 step "3. one server, many sessions"
 run up -d -S "$tmp/b" -s work
 check "a second server is refused" is "$code" 1
@@ -178,8 +227,9 @@ run down
 check "down counts them" says 'Agents still working: 2'
 check "down stops the cluster" never kc get --raw /readyz
 check "down leaves the agents" is "$(panes a)" "$kept"
-run up -d -S "$tmp/a" -s local/demo
-check "up again" is "$code" 0
+both up -d -S "$tmp/a" -s local/demo -- up -d -S "$tmp/a" -s more
+check "up again, twice at once" is "$code" '0 0'
+check "each component runs once" is "$(components)" 4
 sleep 5
 check "the same panes, none new" is "$(panes a)" "$kept"
 check "etcd still has no port" no_etcd_port
@@ -231,6 +281,10 @@ check "back on the first, its agent is found" is "$(panes a)" "$kept"
 check "and runs" running one local-demo
 
 step "8. nothing is left"
+both up -d -S "$tmp/a" -s local/demo -- down
+check "up against down" is "$code" '0 0'
+if serve a; then left=4; else left=0; fi
+check "all of it runs, or nothing" is "$(components)" "$left"
 run down
 kill_servers
 check "no program" eventually never ours

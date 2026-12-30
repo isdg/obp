@@ -148,18 +148,6 @@ components() {
     sed 's|.*/||' | sort | tr '\n' ' '
 }
 all_four='etcd kube-apiserver kube-controller-manager kube-scheduler '
-# both <arguments of one> -- <arguments of the other>: at the same moment.
-both() {
-  local -a one=()
-  while [ "$1" != -- ]; do one+=("$1") && shift; done
-  shift
-  "$obp_kube" "${one[@]}" >"$tmp/one" 2>&1 </dev/null &
-  "$obp_kube" "$@" >"$tmp/two" 2>&1 </dev/null
-  code_two=$?
-  wait "$!"
-  code_one=$?
-  out="$(cat "$tmp/one" "$tmp/two")" code="$code_one $code_two"
-}
 
 # --- arguments: a mistake shows the usage, exits 2 and starts nothing
 reset

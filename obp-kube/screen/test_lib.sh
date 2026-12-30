@@ -50,6 +50,19 @@ on() {
 # run <obp-kube arguments>: sets out and code.
 run() { out="$("$obp_kube" "$@" 2>&1 </dev/null)"; code=$?; }
 
+# both <arguments of one> -- <arguments of the other>: at the same moment.
+both() {
+  local -a one=()
+  while [ "$1" != -- ]; do one+=("$1") && shift; done
+  shift
+  "$obp_kube" "${one[@]}" >"$tmp/one" 2>&1 </dev/null &
+  "$obp_kube" "$@" >"$tmp/two" 2>&1 </dev/null
+  code_two=$?
+  wait "$!"
+  code_one=$?
+  out="$(cat "$tmp/one" "$tmp/two")" code="$code_one $code_two"
+}
+
 # check <what> <command>: the command must succeed.
 check() {
   local what="$1"
