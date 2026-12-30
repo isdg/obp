@@ -9,8 +9,8 @@ It holds four things:
 
   - `obp-node`: a Virtual Kubelet provider
     (https://github.com/virtual-kubelet/virtual-kubelet) that registers a tmux
-    server as a Kubernetes node. `kubectl logs` reads an agent, `kubectl exec` acts on it,
-    and the cluster's scheduler, RBAC and audit apply to it.
+    server as a Kubernetes node. `kubectl logs` reads an agent, `kubectl exec`
+    acts on it, and the cluster's scheduler, RBAC and audit apply to it.
   - `obp-operator`: the controller-runtime operator that turns Tasks into
     agent pods.
   - `api/v1alpha1`: the `obp.io/v1alpha1` types both are built on.
