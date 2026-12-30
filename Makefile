@@ -5,13 +5,13 @@ ENVTEST_K8S_VERSION ?= 1.36.x
 
 .PHONY: build test vet generate manifests verify envtest-assets
 build:
-	go build -o bin/orchbus-node ./cmd/orchbus-node
-	go build -o bin/orchbus-operator ./cmd/orchbus-operator
+	go build -o bin/obp-node ./cmd/obp-node
+	go build -o bin/obp-operator ./cmd/obp-operator
 generate:
 	go tool controller-gen object paths=./api/...
 manifests:
 	go tool controller-gen crd paths=./api/... output:crd:artifacts:config=config/crd/bases
-	go tool controller-gen rbac:roleName=orchbus-operator paths=./internal/operator/... output:rbac:artifacts:config=config/rbac
+	go tool controller-gen rbac:roleName=obp-operator paths=./internal/operator/... output:rbac:artifacts:config=config/rbac
 # Fails when the generated code or CRDs are stale.
 verify: generate manifests
 	git diff --exit-code -- api config

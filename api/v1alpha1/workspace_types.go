@@ -18,7 +18,7 @@ type WorkspaceSpec struct {
 
 // Workspace is a codebase a department works in.
 // +kubebuilder:object:root=true
-// +kubebuilder:resource:shortName=ws,categories=orchbus
+// +kubebuilder:resource:shortName=ws,categories=obp
 // +kubebuilder:printcolumn:name=Repo,type=string,JSONPath=`.spec.repo`
 // +kubebuilder:printcolumn:name=Verify,type=string,JSONPath=`.spec.verify`
 // +kubebuilder:printcolumn:name=Age,type=date,JSONPath=`.metadata.creationTimestamp`

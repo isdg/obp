@@ -1,4 +1,4 @@
-// Package operator reconciles orchbus.io resources.
+// Package operator reconciles obp.io resources.
 package operator
 
 import (
@@ -18,7 +18,7 @@ import (
 )
 
 // FieldOwner names the operator in managed fields.
-const FieldOwner = client.FieldOwner("orchbus-operator")
+const FieldOwner = client.FieldOwner("obp-operator")
 
 // CondScheduled says whether the Task's agent pod exists, or why it cannot.
 const CondScheduled = "Scheduled"
@@ -43,9 +43,9 @@ func nextStatus(t *v1.Task) (v1.TaskStatus, bool) {
 	return s, true
 }
 
-// +kubebuilder:rbac:groups=orchbus.io,resources=tasks,verbs=get;list;watch
-// +kubebuilder:rbac:groups=orchbus.io,resources=tasks/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=orchbus.io,resources=agentroles;workspaces,verbs=get;list;watch
+// +kubebuilder:rbac:groups=obp.io,resources=tasks,verbs=get;list;watch
+// +kubebuilder:rbac:groups=obp.io,resources=tasks/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=obp.io,resources=agentroles;workspaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=pods,verbs=get;list;watch;create
 
 func (r *TaskReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {

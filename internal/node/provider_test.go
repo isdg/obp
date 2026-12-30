@@ -16,7 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// fakeTmux plays `orchbus node`: panes keyed by uid, spawn idempotent like the real helper.
+// fakeTmux plays `obp node`: panes keyed by uid, spawn idempotent like the real helper.
 type fakeTmux struct {
 	mu     sync.Mutex
 	panes  map[string]helper.SpawnRequest

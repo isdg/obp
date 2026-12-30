@@ -2,7 +2,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: orchbus-operator
+  name: obp-operator
 rules:
 - apiGroups:
   - ""
@@ -14,7 +14,7 @@ rules:
   - list
   - watch
 - apiGroups:
-  - orchbus.io
+  - obp.io
   resources:
   - agentroles
   - tasks
@@ -24,7 +24,7 @@ rules:
   - list
   - watch
 - apiGroups:
-  - orchbus.io
+  - obp.io
   resources:
   - tasks/status
   verbs:

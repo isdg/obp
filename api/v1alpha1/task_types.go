@@ -70,7 +70,7 @@ type Cost struct {
 // Task is a unit of work: an agent in an AgentRole works a prompt in a Workspace until Target.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=tk,categories=orchbus
+// +kubebuilder:resource:shortName=tk,categories=obp
 // +kubebuilder:printcolumn:name=Phase,type=string,JSONPath=`.status.phase`
 // +kubebuilder:printcolumn:name=Role,type=string,JSONPath=`.spec.role`
 // +kubebuilder:printcolumn:name=Workspace,type=string,JSONPath=`.spec.workspace`

@@ -1,4 +1,4 @@
-// Command orchbus-operator reconciles orchbus.io Tasks into agent pods.
+// Command obp-operator reconciles obp.io Tasks into agent pods.
 package main
 
 import (
@@ -29,8 +29,8 @@ type options struct {
 // falls back to ~/.kube/config, which this operator must never read.
 func parseFlags(args []string) (options, error) {
 	var o options
-	fs := flag.NewFlagSet("orchbus-operator", flag.ContinueOnError)
-	fs.StringVar(&o.kubeconfig, "kubeconfig", "", "kubeconfig of the orchbus cluster (required; ~/.kube/config is never read)")
+	fs := flag.NewFlagSet("obp-operator", flag.ContinueOnError)
+	fs.StringVar(&o.kubeconfig, "kubeconfig", "", "kubeconfig of the obp cluster (required; ~/.kube/config is never read)")
 	fs.StringVar(&o.metrics, "metrics-bind-address", "0", "metrics endpoint address, e.g. 127.0.0.1:8080; 0 disables it")
 	fs.BoolVar(&o.leaderElect, "leader-elect", false, "take a Lease so only one operator reconciles at a time")
 	fs.StringVar(&o.leaderNS, "leader-election-namespace", "kube-system", "namespace of the leader election Lease")
@@ -51,7 +51,7 @@ func main() {
 		err = run(o)
 	}
 	if err != nil && !errors.Is(err, flag.ErrHelp) {
-		fmt.Fprintln(os.Stderr, "orchbus-operator:", err)
+		fmt.Fprintln(os.Stderr, "obp-operator:", err)
 		os.Exit(1)
 	}
 }
@@ -72,7 +72,7 @@ func run(o options) error {
 		Scheme:                  scheme,
 		Metrics:                 metricsserver.Options{BindAddress: o.metrics},
 		LeaderElection:          o.leaderElect,
-		LeaderElectionID:        "orchbus-operator.orchbus.io",
+		LeaderElectionID:        "obp-operator.obp.io",
 		LeaderElectionNamespace: o.leaderNS,
 	})
 	if err != nil {

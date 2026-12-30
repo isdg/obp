@@ -132,7 +132,7 @@ func lastLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// RunInContainer serves `kubectl exec`: `orchbus:` verbs act on the agent (contract v0 §3),
+// RunInContainer serves `kubectl exec`: `obp:` verbs act on the agent (contract v0 §3),
 // anything else runs as a process in the pod's worktree and reports its exit code.
 func (p *provider) RunInContainer(ctx context.Context, ns, name, _ string, cmd []string, attach api.AttachIO) error {
 	defer closeOutputs(attach)
@@ -144,7 +144,7 @@ func (p *provider) RunInContainer(ctx context.Context, ns, name, _ string, cmd [
 		return err
 	}
 	uid := string(pod.UID)
-	if verb, ok := strings.CutPrefix(cmd[0], "orchbus:"); ok {
+	if verb, ok := strings.CutPrefix(cmd[0], "obp:"); ok {
 		return p.agentVerb(ctx, uid, verb, cmd[1:], attach)
 	}
 	if attach.TTY() {
@@ -160,7 +160,7 @@ func (p *provider) agentVerb(ctx context.Context, uid, verb string, args []strin
 		if len(args) > 0 {
 			n, err := strconv.Atoi(args[0])
 			if err != nil || n < 1 || n > 9 {
-				return errdefs.InvalidInput("orchbus:approve takes a menu option 1-9")
+				return errdefs.InvalidInput("obp:approve takes a menu option 1-9")
 			}
 			choice = &n
 		}
@@ -177,16 +177,16 @@ func (p *provider) agentVerb(ctx context.Context, uid, verb string, args []strin
 		}
 	case "send":
 		if len(args) == 0 {
-			return errdefs.InvalidInput("orchbus:send needs text")
+			return errdefs.InvalidInput("obp:send needs text")
 		}
 		if err := helper.Send(ctx, p.helper, uid, strings.Join(args, " ")); err != nil {
 			return err
 		}
 	default:
-		return errdefs.InvalidInputf("unknown verb orchbus:%s (approve, cancel, interrupt, send)", verb)
+		return errdefs.InvalidInputf("unknown verb obp:%s (approve, cancel, interrupt, send)", verb)
 	}
 	if w := attach.Stdout(); w != nil {
-		fmt.Fprintf(w, "orchbus:%s sent\n", verb)
+		fmt.Fprintf(w, "obp:%s sent\n", verb)
 	}
 	return nil
 }

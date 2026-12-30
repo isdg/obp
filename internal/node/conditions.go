@@ -15,7 +15,7 @@ const (
 	condIdle             = contract.CondIdle
 )
 
-// withAgentState returns conds with the orchbus conditions set for st. Other conditions are
+// withAgentState returns conds with the obp conditions set for st. Other conditions are
 // kept as they are, and a condition's transition time moves only when its status flips.
 func withAgentState(conds []corev1.PodCondition, st helper.AgentState, now metav1.Time) []corev1.PodCondition {
 	reason := reasonOf(st.State)
@@ -27,7 +27,7 @@ func withAgentState(conds []corev1.PodCondition, st helper.AgentState, now metav
 	out := make([]corev1.PodCondition, 0, len(conds)+len(want))
 	prev := map[corev1.PodConditionType]corev1.PodCondition{}
 	for _, c := range conds {
-		if strings.HasPrefix(string(c.Type), "orchbus.io/") {
+		if strings.HasPrefix(string(c.Type), "obp.io/") {
 			prev[c.Type] = c
 		} else {
 			out = append(out, c)

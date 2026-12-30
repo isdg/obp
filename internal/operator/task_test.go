@@ -162,7 +162,7 @@ func TestATaskGetsItsAgentPod(t *testing.T) {
 	if !ok {
 		t.Fatalf("no agent pod or phase %q", task.Status.Phase)
 	}
-	if !metav1.IsControlledBy(&pod, &task) || pod.Annotations["orchbus.io/worktree"] != "/repo" || pod.Spec.Containers[0].Args[0] != "p" {
+	if !metav1.IsControlledBy(&pod, &task) || pod.Annotations["obp.io/worktree"] != "/repo" || pod.Spec.Containers[0].Args[0] != "p" {
 		t.Errorf("pod: owners=%v annotations=%v args=%v", pod.OwnerReferences, pod.Annotations, pod.Spec.Containers[0].Args)
 	}
 	if cond := meta.FindStatusCondition(task.Status.Conditions, CondScheduled); cond == nil || cond.Status != metav1.ConditionTrue {

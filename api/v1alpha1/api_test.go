@@ -150,7 +150,7 @@ func TestTaskStatusIsASubresource(t *testing.T) {
 	mustReject(t, c.Status().Update(ctx, &got), "Unsupported value")
 }
 
-func TestEveryKindIsListableTheOrchbusWay(t *testing.T) {
+func TestEveryKindIsListableTheObpWay(t *testing.T) {
 	ctx := need(t)
 	want := map[string]string{"Task": "tk", "AgentRole": "ar", "Workspace": "ws", "Approval": "ap"}
 	var crds apiextv1.CustomResourceDefinitionList
@@ -160,11 +160,11 @@ func TestEveryKindIsListableTheOrchbusWay(t *testing.T) {
 	seen := 0
 	for _, crd := range crds.Items {
 		short, ok := want[crd.Spec.Names.Kind]
-		if !ok || crd.Spec.Group != "orchbus.io" {
+		if !ok || crd.Spec.Group != "obp.io" {
 			continue
 		}
 		seen++
-		if len(crd.Spec.Names.ShortNames) != 1 || crd.Spec.Names.ShortNames[0] != short || len(crd.Spec.Names.Categories) != 1 || crd.Spec.Names.Categories[0] != "orchbus" {
+		if len(crd.Spec.Names.ShortNames) != 1 || crd.Spec.Names.ShortNames[0] != short || len(crd.Spec.Names.Categories) != 1 || crd.Spec.Names.Categories[0] != "obp" {
 			t.Errorf("%s names: %+v", crd.Spec.Names.Kind, crd.Spec.Names)
 		}
 		cols := crd.Spec.Versions[0].AdditionalPrinterColumns
@@ -173,6 +173,6 @@ func TestEveryKindIsListableTheOrchbusWay(t *testing.T) {
 		}
 	}
 	if seen != len(want) {
-		t.Errorf("found %d of %d orchbus kinds", seen, len(want))
+		t.Errorf("found %d of %d obp kinds", seen, len(want))
 	}
 }

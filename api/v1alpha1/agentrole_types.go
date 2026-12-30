@@ -41,7 +41,7 @@ type Tools struct {
 
 // AgentRole is a job description: how an agent is launched and the authority it acts with.
 // +kubebuilder:object:root=true
-// +kubebuilder:resource:shortName=ar,categories=orchbus
+// +kubebuilder:resource:shortName=ar,categories=obp
 // +kubebuilder:printcolumn:name=Runtime,type=string,JSONPath=`.spec.runtime`
 // +kubebuilder:printcolumn:name=Model,type=string,JSONPath=`.spec.model`
 // +kubebuilder:printcolumn:name=Authority,type=string,JSONPath=`.spec.authority`

@@ -1,7 +1,7 @@
 # o6s
 
 k9s for coding agents. o6s is not a program: it is a k9s configuration over an
-[orchbus](https://github.com/isdg/orchbus) cluster, where agents are pods on a tmux node and
+[obp](https://github.com/isdg/obp) cluster, where agents are pods on a tmux node and
 Tasks, Approvals, AgentRoles and Workspaces are custom resources. Stock k9s then lists, filters,
 describes and follows them.
 
@@ -21,13 +21,13 @@ Files are linked one by one because k9s writes its own state into the same direc
 ## Run
 
 ```sh
-o6s              # k9s over the orchbus cluster
+o6s              # k9s over the obp cluster
 o6s -c ag        # open on the agents view
 ```
 
-`o6s` reads the cluster's kubeconfig from `~/.local/state/orchbus/kubeconfig`, or
-`$ORCHBUS_KUBECONFIG`, and exports it as `KUBECONFIG`. Plugins run `kubectl` as child processes,
-so they reach the orchbus cluster and never your default context.
+`o6s` reads the cluster's kubeconfig from `~/.local/state/obp/kubeconfig`, or
+`$OBP_KUBECONFIG`, and exports it as `KUBECONFIG`. Plugins run `kubectl` as child processes,
+so they reach the obp cluster and never your default context.
 
 For a tmux popup, bind it in your own `~/.tmux.conf`:
 
@@ -39,11 +39,11 @@ bind-key o display-popup -E -w 100% -h 100% "o6s -c ag"
 
 | Command | Shows |
 |---|---|
-| `:ag` | agent pods, the ones labelled `orchbus.io/agent=true`, with their state, the live question and their task |
+| `:ag` | agent pods, the ones labelled `obp.io/agent=true`, with their state, the live question and their task |
 | `:tk` | Tasks and their phase |
 | `:ap` | Approvals |
 | `:ar` | AgentRoles |
 | `:ws` | Workspaces |
 
-The agent state comes from the `orchbus.io/*` pod conditions the node sets; every one carries the
-raw state as its reason, so the STATE column reads it from `orchbus.io/Idle`.
+The agent state comes from the `obp.io/*` pod conditions the node sets; every one carries the
+raw state as its reason, so the STATE column reads it from `obp.io/Idle`.

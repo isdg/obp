@@ -26,9 +26,9 @@ const (
 )
 
 // errNotYet marks node capabilities that land in later changes.
-var errNotYet = errors.New("orchbus-node: not implemented yet")
+var errNotYet = errors.New("obp-node: not implemented yet")
 
-// provider runs each pod as one tmux pane, through the orchbus helper.
+// provider runs each pod as one tmux pane, through the obp helper.
 type provider struct {
 	helper      helper.Caller
 	nodeIP      string

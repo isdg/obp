@@ -4,12 +4,12 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.21.0
-  name: agentroles.orchbus.io
+  name: agentroles.obp.io
 spec:
-  group: orchbus.io
+  group: obp.io
   names:
     categories:
-    - orchbus
+    - obp
     kind: AgentRole
     listKind: AgentRoleList
     plural: agentroles

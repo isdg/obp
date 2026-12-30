@@ -31,7 +31,7 @@ type Config struct {
 	ClientCAFile string
 	TLSCertFile  string
 	TLSKeyFile   string
-	// Helper is the orchbus binary that performs tmux operations.
+	// Helper is the obp binary that performs tmux operations.
 	Helper string
 }
 

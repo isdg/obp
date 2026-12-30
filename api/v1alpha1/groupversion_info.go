@@ -1,6 +1,6 @@
-// Package v1alpha1 is the orchbus.io API: the custom resources an agent company is made of.
+// Package v1alpha1 is the obp.io API: the custom resources an agent company is made of.
 // +kubebuilder:object:generate=true
-// +groupName=orchbus.io
+// +groupName=obp.io
 package v1alpha1
 
 import (
@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	GroupVersion  = schema.GroupVersion{Group: "orchbus.io", Version: "v1alpha1"}
+	GroupVersion  = schema.GroupVersion{Group: "obp.io", Version: "v1alpha1"}
 	SchemeBuilder = &scheme.Builder{GroupVersion: GroupVersion}
 	AddToScheme   = SchemeBuilder.AddToScheme
 )

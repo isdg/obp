@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# o6s: k9s over the orchbus cluster, with the o6s configuration.
+# o6s: k9s over the obp cluster, with the o6s configuration.
 set -euo pipefail
 
 here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
@@ -7,9 +7,9 @@ here="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 . "$here/lib.sh"
 
 state="${XDG_STATE_HOME:-$HOME/.local/state}"
-kubeconfig="${ORCHBUS_KUBECONFIG:-$state/orchbus/kubeconfig}"
+kubeconfig="${OBP_KUBECONFIG:-$state/obp/kubeconfig}"
 if [ ! -r "$kubeconfig" ]; then
-  echo "o6s: no orchbus kubeconfig at $kubeconfig (start the cluster, or set ORCHBUS_KUBECONFIG)" >&2
+  echo "o6s: no obp kubeconfig at $kubeconfig (start the cluster, or set OBP_KUBECONFIG)" >&2
   exit 1
 fi
 
@@ -18,7 +18,7 @@ skin="${O6S_SKIN:-$(k9s_skin)}"
 [ -n "$skin" ] && export K9S_SKIN="$skin"
 
 # KUBECONFIG, not only --kubeconfig: plugins run kubectl as child processes, and they must
-# reach the orchbus cluster, never the user's default context.
+# reach the obp cluster, never the user's default context.
 export KUBECONFIG="$kubeconfig"
 export K9S_CONFIG_DIR="${O6S_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/o6s}"
 exec k9s --kubeconfig "$kubeconfig" "$@"

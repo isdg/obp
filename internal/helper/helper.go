@@ -1,4 +1,4 @@
-// Package helper calls `orchbus node <verb>`, the Rust side of the node (contract v0 §4).
+// Package helper calls `obp node <verb>`, the Rust side of the node (contract v0 §4).
 package helper
 
 import (
@@ -18,7 +18,7 @@ type Caller interface {
 	Call(ctx context.Context, verb string, req, resp any) error
 }
 
-// Exec runs the orchbus binary at Path.
+// Exec runs the obp binary at Path.
 type Exec struct{ Path string }
 
 func (e Exec) Call(ctx context.Context, verb string, req, resp any) error {
@@ -33,15 +33,15 @@ func (e Exec) Call(ctx context.Context, verb string, req, resp any) error {
 	if runErr != nil {
 		var reply struct{ Error string }
 		if json.Unmarshal(stdout.Bytes(), &reply) == nil && reply.Error != "" {
-			return fmt.Errorf("orchbus node %s: %s", verb, reply.Error)
+			return fmt.Errorf("obp node %s: %s", verb, reply.Error)
 		}
-		return fmt.Errorf("orchbus node %s: %w: %s", verb, runErr, bytes.TrimSpace(stderr.Bytes()))
+		return fmt.Errorf("obp node %s: %w: %s", verb, runErr, bytes.TrimSpace(stderr.Bytes()))
 	}
 	if resp == nil {
 		return nil
 	}
 	if err := json.Unmarshal(stdout.Bytes(), resp); err != nil {
-		return fmt.Errorf("orchbus node %s: decoding reply: %w", verb, err)
+		return fmt.Errorf("obp node %s: decoding reply: %w", verb, err)
 	}
 	return nil
 }
@@ -53,7 +53,7 @@ func CheckVersion(ctx context.Context, c Caller) error {
 		return err
 	}
 	if v.Contract != Contract {
-		return errors.New("orchbus helper speaks contract " + v.Contract + ", this node needs " + Contract)
+		return errors.New("obp helper speaks contract " + v.Contract + ", this node needs " + Contract)
 	}
 	return nil
 }

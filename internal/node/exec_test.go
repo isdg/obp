@@ -82,36 +82,36 @@ func TestLogOptionsAScreenCannotHonourAreRefused(t *testing.T) {
 
 func TestApproveOnlySucceedsWhileAMenuShows(t *testing.T) {
 	p, f := running(t)
-	if _, err := kexec(t, p, "orchbus:approve"); err == nil || !strings.Contains(err.Error(), "no approval menu") {
+	if _, err := kexec(t, p, "obp:approve"); err == nil || !strings.Contains(err.Error(), "no approval menu") {
 		t.Errorf("no menu: %v", err)
 	}
 	f.screen["u1"] = "Do you want to proceed?\n ❯ 1. Yes\n"
-	out, err := kexec(t, p, "orchbus:approve", "2")
-	if err != nil || out.stdout.String() != "orchbus:approve sent\n" {
+	out, err := kexec(t, p, "obp:approve", "2")
+	if err != nil || out.stdout.String() != "obp:approve sent\n" {
 		t.Fatalf("approve: %v %q", err, out.stdout.String())
 	}
 	if !strings.Contains(f.calls[len(f.calls)-1], `"choice":2`) {
 		t.Errorf("choice not passed: %v", f.calls)
 	}
-	if _, err := kexec(t, p, "orchbus:approve", "12"); !errdefs.IsInvalidInput(err) {
+	if _, err := kexec(t, p, "obp:approve", "12"); !errdefs.IsInvalidInput(err) {
 		t.Errorf("choice 12: %v", err)
 	}
 }
 
 func TestSendJoinsItsArgumentsIntoOneLine(t *testing.T) {
 	p, f := running(t)
-	if _, err := kexec(t, p, "orchbus:send", "add", "a", "retry"); err != nil {
+	if _, err := kexec(t, p, "obp:send", "add", "a", "retry"); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(f.calls[len(f.calls)-1], `"text":"add a retry"`) {
 		t.Errorf("send: %v", f.calls)
 	}
-	for _, cmd := range [][]string{{"orchbus:send"}, {"orchbus:dance"}} {
+	for _, cmd := range [][]string{{"obp:send"}, {"obp:dance"}} {
 		if _, err := kexec(t, p, cmd...); !errdefs.IsInvalidInput(err) {
 			t.Errorf("%v: %v", cmd, err)
 		}
 	}
-	for _, verb := range []string{"orchbus:cancel", "orchbus:interrupt"} {
+	for _, verb := range []string{"obp:cancel", "obp:interrupt"} {
 		if _, err := kexec(t, p, verb); err != nil {
 			t.Errorf("%s: %v", verb, err)
 		}

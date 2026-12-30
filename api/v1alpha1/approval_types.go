@@ -60,7 +60,7 @@ type ApprovalStatus struct {
 // Approval is a decision an agent is blocked on.
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-// +kubebuilder:resource:shortName=ap,categories=orchbus
+// +kubebuilder:resource:shortName=ap,categories=obp
 // +kubebuilder:printcolumn:name=Kind,type=string,JSONPath=`.spec.kind`
 // +kubebuilder:printcolumn:name=Subject,type=string,JSONPath=`.spec.subject.pod`
 // +kubebuilder:printcolumn:name=Question,type=string,JSONPath=`.spec.question`
