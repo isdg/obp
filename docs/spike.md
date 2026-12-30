@@ -13,8 +13,8 @@ All five go/no-go questions pass. Verdict: GO, with the corrections below.
 ## Corrections to the plan
 
 1. **Never touch ~/.kube/config.** kwokctl rewrites it and switches current-context, which can silently
-   repoint a production context. `obp up` must always use its own kubeconfig
-   (`~/.local/state/obp/kubeconfig`) and `o6s` must pass `--kubeconfig`/`KUBECONFIG` explicitly.
+   repoint a production context. `o1p up` must always use its own kubeconfig
+   (`~/.local/state/obp/kubeconfig`) and `o1p` must pass `--kubeconfig`/`KUBECONFIG` explicitly.
 2. **`--disable kwok-controller`** is mandatory, or kwok's controller manages every node and fights ours.
    Audit via `--kube-audit-policy`.
 3. **CRDs cannot have a custom `/approval` subresource** (only status/scale). The decision lives in

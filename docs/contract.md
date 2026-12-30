@@ -1,8 +1,9 @@
 # obp contract v0
 
-The interfaces between the three repositories: **obp** (Rust: CLI, the `obp node` helper,
-agent driver), **o5srm** (Go, the obp resource model: the `obp.io` API types, the operator,
-and `obp-node`, the Virtual Kubelet provider run once per tmux server) and **o6s** (k9s config).
+The interfaces between the two repositories: **obp** (Rust: CLI, the `obp node` helper, agent
+driver) and **o1p** (the Kubernetes side of obp: the `obp.io` API types, the operator
+`obp-operator`, `obp-node`, the Virtual Kubelet provider run once per tmux server, and the `o1p`
+screen, which runs k9s with its own configuration). o1p calls obp, never the reverse.
 Anything not written here is private to one repo. v0 is a draft and changes in place; the version
 is bumped from v1 on, when a change would break a released side.
 
@@ -28,7 +29,7 @@ Written by the operator, read by the node.
 | `obp.io/session-id` | session to pin or resume |
 | `obp.io/resume` | `"true"` to resume `session-id` instead of starting it |
 | `obp.io/mode` | `interactive` (tmux pane) or `headless` (background process, for Jobs) |
-| label `obp.io/agent` | `"true"` on every agent pod; what `:ag` in o6s selects |
+| label `obp.io/agent` | `"true"` on every agent pod; what `:ag` in o1p selects |
 | label `obp.io/task` | owning Task |
 | `spec.terminationGracePeriodSeconds` | short, e.g. `2`: the node removes a deleted pod only after it |
 
