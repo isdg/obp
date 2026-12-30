@@ -297,6 +297,36 @@ out="$(on a list-panes -s -t '=obp-system' -F '#{pane_start_command}')"
 check "so is one on another port" says '--listen 127.0.0.1:10999'
 check "which runs" serve a
 
+# --- another cluster, with its own state, on the same tmux server
+other() {
+  XDG_STATE_HOME="$tmp/st2" CLUSTER="$tmp/st2/obp/kwok/clusters/obp" run "$@"
+}
+pids="$(on a list-panes -s -t '=obp-system' -F '#{pane_pid}')"
+stays() {
+  serve a &&
+    [ "$(on a list-panes -s -t '=obp-system' -F '#{pane_pid}')" = "$pids" ]
+}
+: >"$log"
+other up -d -S "$tmp/a" -s work
+check "its up is refused" is "$code" 1
+check "and says whose the services are" says "state directory $state."
+check "and starts nothing" is "$(cat "$log")" ''
+echo "$tmp/a" >"$tmp/st2/obp/server"
+other down
+check "its down leaves the services alone" stays
+for id in $(on a list-windows -t '=obp-system' -F '#{window_id}'); do
+  on a set-option -w -u -t "$id" @obp_state
+done
+other up -d -S "$tmp/a" -s work
+check "services of an older obp-kube are not taken over" is "$code" 1
+check "they stay" stays
+OBP_KUBE_NODE_PORT=10999 run up -d -S "$tmp/a" -s work
+check "but are known to their own cluster" stays
+other up -d -S "$tmp/c" -s work
+check "on another server it runs beside this one" serve c
+other down
+check "and stops alone" stays
+
 # --- refusals that need the cluster
 run up -d -S "$tmp/b" -s work
 check "a second server is refused" is "$code" 1

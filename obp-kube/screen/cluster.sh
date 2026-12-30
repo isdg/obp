@@ -138,13 +138,43 @@ node_name() {
   fi
 }
 
-# Whether program $2 runs in obp-system on the server at $1. Its session or
-# window alone proves nothing: a crash leaves a dead one, and tmux-resurrect
-# brings both back with plain shells in them.
-runs() {
-  tm "$1" -N list-panes -s -t "=$system" \
-    -F '#{pane_dead} #{pane_current_command}' 2>/dev/null |
-    grep -x "0 $2" >/dev/null
+# What runs in obp-system on the server at $1, as "pid program state-directory".
+# Its session or window alone proves nothing: a crash leaves a dead one, and
+# tmux-resurrect brings both back with plain shells in them.
+services() {
+  tm "$1" -N list-panes -s -t "=$system" -F \
+    '#{pane_dead} #{pane_pid} #{pane_current_command} #{@obp_state}' \
+    2>/dev/null | sed -n -E 's/^0 ([0-9]+ obp-(node|operator) )/\1/p' || true
+}
+
+# Whether a service on the server at $1 is this cluster's, by its state
+# directory $2. Older ones have none: then it is, if this cluster is there.
+is_ours() {
+  if [ -n "$2" ]; then [ "$2" = "$state" ]; else [ "$(recorded)" = "$1" ]; fi
+}
+
+# The pids of this cluster's program $2 on the server at $1.
+service_pids() {
+  local pid program whose
+  services "$1" | while read -r pid program whose; do
+    if [ "$program" = "$2" ] && is_ours "$1" "$whose"; then echo "$pid"; fi
+  done
+}
+runs() { [ -n "$(service_pids "$1" "$2")" ]; }
+
+# The state directory of another cluster that has its services on server $1.
+other_cluster() {
+  local pid program whose
+  services "$1" | while read -r pid program whose; do
+    is_ours "$1" "$whose" || { echo "${whose:-unknown}" && break; }
+  done
+}
+refuse_other_cluster() {
+  local other
+  other="$(other_cluster "$socket")"
+  [ -z "$other" ] ||
+    die "$system on tmux $(server_flag "$socket") serves another cluster," \
+      "state directory $other. Stop that one first, or use another server."
 }
 
 recorded() { if [ -f "$record" ]; then cat "$record"; fi; }
@@ -379,13 +409,11 @@ system_window() {
     awk -v name="$1" '$2 == name && !n++ { print $1 }'
 }
 
-# Ends program $2 in obp-system on the server at $1, if it runs there, and
+# Ends this cluster's program $2 on the server at $1, if it runs there, and
 # returns once it is gone: a new node could not listen before.
 stop_service() {
   local pids
-  pids="$(tm "$1" -N list-panes -s -t "=$system" \
-    -F '#{pane_dead} #{pane_current_command} #{pane_pid}' 2>/dev/null |
-    awk -v name="$2" '$1 == 0 && $2 == name { print $3 }' || true)"
+  pids="$(service_pids "$1" "$2")"
   [ -n "$pids" ] || return 0
   # shellcheck disable=SC2086
   { kill $pids && gone $pids; } 2>/dev/null || end $pids
@@ -412,11 +440,13 @@ start_service() {
   local window="$1" id at
   local -a set_env mark
   shift
+  refuse_other_cluster
   stop_service "$socket" "$(basename "$1")"
   set_env=(-e "PATH=$PATH" -e "OBP_TMUX_SOCKET=$socket")
   id="$(system_window "$window" || true)"
   at="${id:-=$system:$window}"
   mark=(set-option -w -t "$at" remain-on-exit failed \;
+    set-option -w -t "$at" @obp_state "$state" \;
     set-option -w -t "$at" @obp_version "$(version_of "$@")")
   if [ -n "$id" ]; then
     tm "$socket" "${mark[@]}" \; \
@@ -559,6 +589,7 @@ up() {
 
   lock "up -s $session"
   refuse_second_server
+  refuse_other_cluster
   make -s -C "$root" build 9>&-
   start_control_plane
   apply_crds
@@ -587,7 +618,8 @@ stop_everything() {
   if [ -n "$at" ]; then
     stop_service "$at" obp-node
     stop_service "$at" obp-operator
-    tm "$at" -N kill-session -t "=$system" 2>/dev/null || true
+    [ -n "$(other_cluster "$at")" ] ||
+      tm "$at" -N kill-session -t "=$system" 2>/dev/null || true
     agents="$(tm "$at" -N list-panes -a -F '#{@obp_uid}' 2>/dev/null |
       grep -c . || true)"
   fi
