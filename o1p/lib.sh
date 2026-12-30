@@ -1,4 +1,4 @@
-# Shared by bin/o6s and install.sh: where the user's own k9s keeps its configuration, found the
+# Shared by o1p and install.sh: where the user's own k9s keeps its configuration, found the
 # way k9s finds it (K9S_CONFIG_DIR, then XDG, then the macOS default).
 k9s_dir() {
   if [ -n "${K9S_CONFIG_DIR:-}" ]; then
