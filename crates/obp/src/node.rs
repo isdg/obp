@@ -267,9 +267,20 @@ fn open_script(r: &SpawnReq, verb: &str, target: &str) -> String {
     a.join(" ")
 }
 
-/// `s` as text in a tmux format, for the options that expand one.
+/// `s` as text in a tmux format, for the options that expand one. `##` is a `#`
+/// there, but not before a `[`: that starts a style, which stays as it is.
 fn literal(s: &str) -> String {
-    s.replace('#', "##")
+    let (mut out, mut hashes) = (String::new(), 0);
+    for c in s.chars() {
+        if c == '#' {
+            hashes += 1;
+            continue;
+        }
+        out.push_str(&"#".repeat(if c == '[' { hashes } else { 2 * hashes }));
+        out.push(c);
+        hashes = 0;
+    }
+    out + &"#".repeat(2 * hashes)
 }
 
 /// `s` as one side of a comparison in a tmux format.
@@ -437,6 +448,7 @@ mod tests {
         assert_eq!(quote("\"$~#{;}\\\n"), r#""\042\044\176\043\173\073\175\134\012""#);
         assert_eq!(quote("❯ é"), "\"❯ é\"");
         assert_eq!(literal("a#b"), "a##b");
+        assert_eq!(literal("#a#[b##[c#"), "##a#[b##[c##");
         assert_eq!(operand("a#b, {c}"), "a##b#, {c#}");
     }
 

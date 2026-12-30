@@ -325,7 +325,7 @@ fn a_server_that_does_not_answer_is_an_error_and_not_replaced() {
 #[test]
 fn every_word_reaches_the_agent_as_it_is() {
     let Some(t) = Tmux::new() else { return };
-    let dir = t.dir.join("a #{b} c");
+    let dir = t.dir.join("a #{b} #[c]");
     std::fs::create_dir_all(&dir).unwrap();
     let words = [
         "two\n   # lines", "'\"\\\"'", "$HOME ~ %1 #{pane_id} ##", "{ a ; b } ;", "❯ é", "",
