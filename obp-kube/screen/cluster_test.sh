@@ -10,6 +10,7 @@ obp_kube="$tmp/kube/screen/obp-kube"
 
 cleanup() {
   kill_servers
+  pkill -9 -f "$tmp/"
   # shellcheck disable=SC2046
   kill $(jobs -p) 2>/dev/null
   rm -rf "$tmp"
@@ -43,10 +44,32 @@ EOF
 CGO_ENABLED=0 go build -o "$tmp/kube/bin/obp-node" "$tmp/service.go" || exit 1
 cp "$tmp/kube/bin/obp-node" "$tmp/kube/bin/obp-operator"
 
+# kwokctl is known by its command line, which a script has not: this one runs
+# the script next to it.
+cat >"$tmp/kwokctl.go" <<'EOF'
+package main
+
+import (
+	"os"
+	"os/exec"
+)
+
+func main() {
+	self, _ := exec.LookPath("kwokctl")
+	c := exec.Command(self+".sh", os.Args[1:]...)
+	c.Stdout, c.Stderr = os.Stdout, os.Stderr
+	if c.Run() != nil {
+		os.Exit(1)
+	}
+}
+EOF
+CGO_ENABLED=0 go build -o "$tmp/bin/kwokctl" "$tmp/kwokctl.go" || exit 1
+
 unset XDG_CACHE_HOME XDG_CONFIG_HOME K9S_CONFIG_DIR
 state="$tmp/st/obp"
 cluster="$state/kwok/clusters/obp"
 export HOME="$tmp/home" STUBS="$tmp/stubs" LOG="$log" CLUSTER="$cluster"
+export SERVICE="$tmp/kube/bin/obp-node"
 
 stub make <<'EOF'
 echo "make $*" >>"$LOG"
@@ -56,18 +79,39 @@ EOF
 stub k9s <<'EOF'
 echo "k9s $*"
 EOF
-stub kwokctl <<'EOF'
+# Creates, starts and stops as the real one does: in several steps, trusting
+# whatever has a recorded pid.
+stub kwokctl.sh <<'EOF'
+start() {
+  for part in etcd kube-apiserver kube-controller-manager kube-scheduler; do
+    kill -0 "$(cat "$CLUSTER/pids/$part.pid" 2>&-)" 2>&- && continue
+    sleep 0.05
+    "$CLUSTER/bin/$part" -x >/dev/null 2>&1 &
+    printf %s "$!" >"$CLUSTER/pids/$part.pid"
+  done
+}
 echo "kwokctl $*" >>"$LOG"
 echo "with KUBECONFIG=$KUBECONFIG KWOK_WORKDIR=$KWOK_WORKDIR" >>"$LOG"
 [ ! -e "$STUBS/kwokctl-fails" ] || { echo "no space left"; exit 1; }
 case "$*" in
 *" create "*)
-  mkdir -p "$CLUSTER/pids" "$CLUSTER/pki"
+  mkdir -p "$CLUSTER"
+  sleep "$(cat "$STUBS/slow" 2>/dev/null || echo 0)"
+  mkdir "$CLUSTER/pids" "$CLUSTER/pki" "$CLUSTER/logs" "$CLUSTER/bin"
+  touch "$CLUSTER"/pki/{ca,admin}.{crt,key}
+  for part in etcd kube-apiserver kube-controller-manager kube-scheduler; do
+    cp "$SERVICE" "$CLUSTER/bin/$part"
+  done
   [ -e "$STUBS/ignores-patches" ] ||
     sed -n "s/.*{key: \(.*\), value: '\([^']*\)'.*/  - --\1=\2/p" "$2" \
       >"$CLUSTER/kwok.yaml"
   touch "$CLUSTER/kwok.yaml"
-  echo made | tee "$CLUSTER/kubeconfig.yaml" >"$KUBECONFIG" ;;
+  echo made | tee "$CLUSTER/kubeconfig.yaml" >"$KUBECONFIG"
+  start ;;
+*" start "*) start ;;
+*" stop "*)
+  for file in "$CLUSTER"/pids/*.pid; do kill -9 "$(cat "$file")"; done
+  rm -f "$CLUSTER"/pids/*.pid ;;
 *" delete "*) rm -rf "$CLUSTER" ;;
 esac
 EOF
@@ -90,12 +134,31 @@ EOF
 
 reset() {
   kill_servers
+  pkill -9 -f "$tmp/st/"
   rm -rf "$state" "$log" "$STUBS" "$tmp"/kube/bin/*.crash
   mkdir -p "$STUBS/namespaces"
   : >"$log"
 }
 
 logged() { grep -F -- "$1" "$log"; }
+times() { grep -cF -- "$1" "$log"; }
+components() {
+  pgrep -f "^$cluster/bin/" | xargs -n 1 ps -o comm= -p 2>/dev/null |
+    sed 's|.*/||' | sort | tr '\n' ' '
+}
+all_four='etcd kube-apiserver kube-controller-manager kube-scheduler '
+# both <arguments of one> -- <arguments of the other>: at the same moment.
+both() {
+  local -a one=()
+  while [ "$1" != -- ]; do one+=("$1") && shift; done
+  shift
+  "$obp_kube" "${one[@]}" >"$tmp/one" 2>&1 </dev/null &
+  "$obp_kube" "$@" >"$tmp/two" 2>&1 </dev/null
+  code_two=$?
+  wait "$!"
+  code_one=$?
+  out="$(cat "$tmp/one" "$tmp/two")" code="$code_one $code_two"
+}
 
 # --- arguments: a mistake shows the usage, exits 2 and starts nothing
 reset
@@ -290,9 +353,10 @@ mkdir -p "$cluster/bin"
 cp "$tmp/kube/bin/obp-node" "$cluster/bin/kube-scheduler"
 "$cluster/bin/kube-scheduler" x &
 printf %s "$!" >"$cluster/pids/kube-scheduler.pid"
+disown
 run up -d -S "$tmp/a" -s work
 check "a pid of someone else is forgotten" \
-  never test -e "$cluster/pids/etcd.pid"
+  never grep -x "$stranger" "$cluster/pids/etcd.pid"
 check "who lives" kill -0 "$stranger"
 check "our own is kept" test -e "$cluster/pids/kube-scheduler.pid"
 
@@ -360,6 +424,58 @@ check "after down another server is free" serve b
 on b kill-server
 run up -d -S "$tmp/a" -s work
 check "so it is after its server died" serve a
+
+# --- two at a time
+reset
+echo 1 >"$STUBS/slow"
+both up -d -S "$tmp/a" -s one -- up -d -S "$tmp/a" -s two
+check "two ups at once, on a fresh cluster" is "$code" '0 0'
+check "one waits and says for what" says 'waiting for another obp-kube: up -s '
+check "one cluster is made" is "$(times ' create cluster ')" 1
+check "none is deleted" is "$(times ' delete cluster ')" 0
+check "both sessions are there" on a has-session -t '=one'
+check "both sessions are there" on a has-session -t '=two'
+check "each component runs once" is "$(components)" "$all_four"
+unlocked() { (. "$tmp/kube/screen/cluster.sh" && exec 9>>"$state/lock" &&
+  grab now); }
+check "what up started does not hold the lock" unlocked
+run down
+check "down stops them" is "$(components)" ''
+both up -d -S "$tmp/a" -s one -- up -d -S "$tmp/a" -s two
+check "two ups at once, on a stopped one" is "$code" '0 0'
+check "each component runs once" is "$(components)" "$all_four"
+both up -d -S "$tmp/a" -s one -- down
+check "up against down" is "$code" '0 0'
+if serve a; then
+  check "up was last: all of it runs" is "$(components)" "$all_four"
+else
+  check "down was last: none of it runs" is "$(components)" ''
+fi
+run up -d -S "$tmp/a" -s one
+both down -- down
+check "two downs at once" is "$code/$(components)" '0 0/'
+
+reset
+echo 2 >"$STUBS/slow"
+"$obp_kube" up -d -S "$tmp/a" -s one >/dev/null 2>&1 </dev/null &
+eventually test -d "$cluster"
+{ kill -9 "$!" && wait "$!"; } 2>/dev/null
+check "a killed up leaves no lock" unlocked
+run up -d -S "$tmp/a" -s one
+check "the next one waits for its kwokctl" \
+  says 'waiting for the kwokctl of an interrupted up'
+check "and works" is "$code/$(components)" "0/$all_four"
+
+stub flock <<'EOF'
+echo "flock $*" >>"$LOG"
+if [ "$1" = -n ]; then exec lockf -s -t 0 "$2"; fi
+exec lockf -s "$1"
+EOF
+both up -d -S "$tmp/a" -s one -- up -d -S "$tmp/a" -s two
+check "with Linux's flock" is "$code" '0 0'
+check "which is asked first" logged 'flock -n 9'
+check "and then waited for" grep -x 'flock 9' "$log"
+rm "$tmp/bin/flock"
 
 # --- which server
 reset

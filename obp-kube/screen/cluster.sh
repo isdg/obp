@@ -4,7 +4,8 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 root="$(dirname "$here")"
-state="${XDG_STATE_HOME:-$HOME/.local/state}/obp"
+# Spelled as kwokctl spells it, to know its processes by their path.
+state="$(printf '%s/obp' "${XDG_STATE_HOME:-$HOME/.local/state}" | tr -s /)"
 cluster="$state/kwok/clusters/obp"
 record="$state/server"
 system=obp-system
@@ -41,12 +42,51 @@ require() {
 
 kc() { kubectl --context kwok-obp "$@"; }
 
+# macOS has lockf where Linux has flock.
+if command -v flock >/dev/null; then locker=flock; else locker=lockf; fi
+
+# The kernel drops a lock on a descriptor with its last holder, however that
+# ends. What outlives this script, or could, is started without it: 9>&-.
+grab() {
+  case "$locker" in
+  flock) flock ${1:+-n} 9 ;;
+  lockf) lockf -s ${1:+-t 0} 9 ;;
+  esac
+}
+
+# One up or down at a time. A kwokctl can outlive its killed up: wait for it.
+lock() {
+  local kwokctl="kwokctl --config $state/kwokctl.yaml "
+  mkdir -p "$state"
+  exec 9>>"$state/lock"
+  if ! grab now; then
+    say "waiting for another obp-kube: $(cat "$state/lock")" >&2
+    grab || die "can't lock $state/lock"
+  fi
+  : >"$state/lock"
+  echo "$1, pid $$" >&9
+  [ -z "$(processes "$kwokctl")" ] ||
+    say "waiting for the kwokctl of an interrupted up" >&2
+  while [ -n "$(processes "$kwokctl")" ]; do sleep 0.5; done
+}
+unlock() { exec 9>&-; }
+
+# The pids of your processes whose command line starts with exactly $1.
+processes() {
+  ps -A -ww -o pid=,uid=,command= | START="$1" awk -v me="$(id -u)" '
+    $2 == me {
+      pid = $1
+      sub(/^ *[0-9]+ +[0-9]+ /, "")
+      if (index($0, ENVIRON["START"]) == 1) print pid
+    }'
+}
+
 # tm <socket> <tmux arguments>. A server gives the environment it is started
 # with to every later pane, so it must not get this cluster's.
 tm() {
   local at="$1"
   shift
-  env -u KUBECONFIG -u KWOK_WORKDIR tmux -S "$at" "$@"
+  env -u KUBECONFIG -u KWOK_WORKDIR tmux -S "$at" "$@" 9>&-
 }
 
 # $1 as a lower-case DNS label, empty when it has no letter or digit.
@@ -116,7 +156,7 @@ refuse_second_server() {
 
 kwok() {
   local log="$state/kwokctl.log"
-  if ! kwokctl --config "$state/kwokctl.yaml" "$@" >"$log" 2>&1; then
+  if ! kwokctl --config "$state/kwokctl.yaml" "$@" >"$log" 2>&1 9>&-; then
     tail -n 5 "$log" >&2
     die "kwokctl failed; its log is $log"
   fi
@@ -155,7 +195,7 @@ refuse_open_etcd() {
   local flag
   while read -r flag; do
     grep -F -- "- $flag" "$cluster/kwok.yaml" >/dev/null && continue
-    down >/dev/null
+    stop_everything >/dev/null
     die "stopped this cluster: its etcd runs without $flag, open to" \
       "other programs. Its Tasks can't be kept, and agents at work stay open" \
       "on their own. For a new one: rm -r $(printf '%q' "$cluster")"
@@ -397,7 +437,7 @@ up() {
     die "session '$session' is over 63 characters, the most a namespace has"
   [ "$namespace" != "$system" ] || die "$system is for the services"
 
-  require kwokctl kubectl go make obp tmux
+  require kwokctl kubectl go make obp tmux "$locker"
   if [ -n "$path" ]; then
     socket="$(real_path "$path")"
   elif [ -z "$name" ] && [ -n "${TMUX:-}" ]; then
@@ -406,9 +446,10 @@ up() {
     socket="$(socket_dir "${TMUX_TMPDIR:-}")/${name:-default}"
   fi
   node="$(node_name "$socket")"
-  refuse_second_server
 
-  make -s -C "$root" build
+  lock "up -s $session"
+  refuse_second_server
+  make -s -C "$root" build 9>&-
   start_control_plane
   apply_crds
   refuse_foreign_namespace
@@ -418,13 +459,19 @@ up() {
   tm "$socket" -N has-session -t "=$session" 2>/dev/null ||
     tm "$socket" new-session -d -s "$session"
   warn_stranded
+  unlock
   land
 }
 
 down() {
-  local at agents=0
   [ $# -eq 0 ] || misuse "down takes no arguments"
-  require kwokctl tmux
+  require kwokctl tmux "$locker"
+  lock down
+  stop_everything
+}
+
+stop_everything() {
+  local at agents=0
   # Closing obp-system would end this script too, were it run from there.
   trap '' HUP
   at="$(recorded)"

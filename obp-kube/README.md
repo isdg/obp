@@ -68,6 +68,7 @@ window each: look there when something is wrong.
 
 The cluster is on one tmux server at a time: `up` on another is refused until
 you run `obp-kube down`. `up` with another session on the same server adds it.
+One `up` or `down` runs at a time: a second one waits and says for which.
 
 Give it work with `obp-kube kubectl`: kubectl on this cluster and no other,
 in the namespace of the last `up`. Your own kubectl and `~/.kube/config` are
